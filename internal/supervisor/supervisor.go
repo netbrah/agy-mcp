@@ -317,6 +317,7 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 	if err := cmd.Start(); err != nil {
 		_ = pw.Close()
 		_ = jobstore.WriteExitCodeDir(jobDir, jobstore.ExitSpawnFail)
+		notifyDone(jobDir, m, nil, jobstore.ExitSpawnFail, errF)
 		return err
 	}
 	// Drop the parent's write end now that the child holds its own, so the reader
@@ -335,6 +336,7 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		_ = jobstore.WriteExitCodeDir(jobDir, jobstore.ExitSpawnFail)
+		notifyDone(jobDir, m, nil, jobstore.ExitSpawnFail, errF)
 		return err
 	}
 	defer func() { _ = grp.Close() }()
@@ -431,5 +433,12 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 	// closed before the kill, so they are observable by the time Wait returns.
 	// Guarding on waitErr != nil keeps a job that finished naturally at the instant
 	// the timer fired (a natural success has waitErr == nil) from being mislabeled.
-	return jobstore.WriteExitCodeDir(jobDir, resolveExitCode(code, waitErr != nil, closed(timedOut), closed(cancelled)))
+	exitCode := resolveExitCode(code, waitErr != nil, closed(timedOut), closed(cancelled))
+	if err := jobstore.WriteExitCodeDir(jobDir, exitCode); err != nil {
+		return err
+	}
+	// Post the done/failed webhook only after result.json and exit_code are both
+	// durable on disk so the sentinel remains the completion ordering boundary.
+	notifyDone(jobDir, m, outcome.result, exitCode, errF)
+	return nil
 }

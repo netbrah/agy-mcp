@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -125,6 +126,19 @@ func TestBuildDonePayload(t *testing.T) {
 		got := buildDonePayload(dir, m, "grok", nil, jobstore.ExitSIGTERM, time.Now())
 		if got.Event != notify.EventFailed || got.Status != "CANCELLED" || got.ConversationID != "conv-from-meta" {
 			t.Fatalf("payload = %+v", got)
+		}
+	})
+
+	t.Run("structured output populates final when response is empty", func(t *testing.T) {
+		t.Setenv(hostEnvVar, "")
+		dir := t.TempDir()
+		res := &streamjson.Result{
+			Status:           streamjson.StatusSuccess,
+			StructuredOutput: json.RawMessage(`{"answer":"ok"}`),
+		}
+		got := buildDonePayload(dir, jobstore.Meta{ID: "job-7"}, "grok", res, 0, time.Now())
+		if got.Event != notify.EventDone || got.Final != `{"answer":"ok"}` {
+			t.Fatalf("payload = %+v, want event=done final={\"answer\":\"ok\"}", got)
 		}
 	})
 }

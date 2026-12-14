@@ -161,6 +161,7 @@ func parseEnvValue(raw string) string {
 	if s == "" {
 		return ""
 	}
+	hadLeadingSpace := len(s) < len(raw)
 	switch s[0] {
 	case '\'':
 		if end := strings.IndexByte(s[1:], '\''); end >= 0 {
@@ -196,6 +197,9 @@ func parseEnvValue(raw string) string {
 		}
 		return b.String()
 	default:
+		if s[0] == '#' && hadLeadingSpace {
+			return ""
+		}
 		for i := range len(s) {
 			if s[i] == '#' && i > 0 && (s[i-1] == ' ' || s[i-1] == '\t') {
 				s = s[:i]

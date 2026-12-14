@@ -69,6 +69,9 @@ func runNotifyHook(t *testing.T, script string, stdin string, extraEnv []string)
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("notify.sh failed: %v (stderr=%q)", err, errBuf.String())
 	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("notify.sh wrote unexpected stderr: %q", errBuf.String())
+	}
 	got := strings.TrimSpace(out.String())
 	if got != "{}" {
 		t.Fatalf("notify.sh stdout = %q, want {}", out.String())
@@ -107,12 +110,19 @@ func TestNotifyHookNoEnvOrUnreadableExitsQuietly(t *testing.T) {
 	runNotifyHook(t, script, `{"conversationId":"c1","rootConversationId":"c1","fullyIdle":true}`,
 		[]string{"AGY_BOT_HOOK_ENV=" + filepath.Join(t.TempDir(), "missing.env")})
 
+	// Directory AGY_BOT_HOOK_ENV must exit cleanly with empty stderr
+	runNotifyHook(t, script, `{"conversationId":"c1","rootConversationId":"c1","fullyIdle":true}`,
+		[]string{"AGY_BOT_HOOK_ENV=" + t.TempDir()})
+
 	// Malformed stdin JSON with valid env still prints {} and exits 0
 	envPath := filepath.Join(t.TempDir(), "bot.env")
-	if err := os.WriteFile(envPath, []byte("WEBHOOK_URL=http://127.0.0.1:1\nWEBHOOK_SECRET=s\nBOT=b\n"), 0o600); err != nil {
+	if err := os.WriteFile(envPath, []byte("WEBHOOK_URL= # commented out\nWEBHOOK_SECRET=s\nBOT=b\n"), 0o600); err != nil {
 		t.Fatalf("write env: %v", err)
 	}
 	runNotifyHook(t, script, "not-json", []string{"AGY_BOT_HOOK_ENV=" + envPath})
+	// Non-string payload fields must not emit jq stderr errors
+	runNotifyHook(t, script, `{"conversationId":"c1","rootConversationId":"c1","fullyIdle":true,"prompt":{"text":"obj"},"model":42}`,
+		[]string{"AGY_BOT_HOOK_ENV=" + envPath})
 }
 
 func TestNotifyHookJobModeEventsAndRateLimit(t *testing.T) {
@@ -173,8 +183,11 @@ func TestNotifyHookJobModeEventsAndRateLimit(t *testing.T) {
 	runNotifyHook(t, script, `{"conversationId":"root-1","rootConversationId":"root-1","terminationReason":"TERMINAL_CUSTOM_HOOK","fullyIdle":true}`, hookEnv)
 	assertNoWebhook(t, received, 250*time.Millisecond)
 
-	// 3. Root stop with fullyIdle == true: must be ignored (supervisor sends done).
+	// 3. Root stop with fullyIdle == true (both explicit rootConversationId and
+	//    empty-string rootConversationId): must be ignored (supervisor sends done).
 	runNotifyHook(t, script, `{"conversationId":"root-1","rootConversationId":"root-1","terminationReason":"DONE","fullyIdle":true}`, hookEnv)
+	assertNoWebhook(t, received, 250*time.Millisecond)
+	runNotifyHook(t, script, `{"conversationId":"root-1","rootConversationId":"","terminationReason":"DONE","fullyIdle":true}`, hookEnv)
 	assertNoWebhook(t, received, 250*time.Millisecond)
 
 	// 4. Expire .last_progress past 60s and send root stop with fullyIdle == false -> leader_paused.
@@ -361,22 +374,84 @@ func TestNotifyHookLegacyMode(t *testing.T) {
 	if legacyJSONL.Prompt != "jsonl prompt" || legacyJSONL.Final != "last jsonl response" {
 		t.Fatalf("jsonl legacy payload = %+v, want prompt=%q final=%q", legacyJSONL, "jsonl prompt", "last jsonl response")
 	}
+
+	// 5. Empty-string rootConversationId falls back to conversationId (treated as root).
+	runNotifyHook(t, script, `{"conversationId":"root-empty-root","rootConversationId":"","fullyIdle":true,"response":"ok"}`, hookEnv)
+	reqEmptyRoot := waitWebhook(t, received)
+	if wantSig := notify.Sign(reqEmptyRoot.Body, secret); reqEmptyRoot.Signature != wantSig {
+		t.Fatalf("empty-root sig = %q, want %q", reqEmptyRoot.Signature, wantSig)
+	}
+}
+
+func TestNotifyHookEnvParsingParityWithGo(t *testing.T) {
+	requireHookDeps(t)
+	script := writeNotifyScript(t)
+
+	received := make(chan recordedWebhook, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		received <- recordedWebhook{
+			ContentType: r.Header.Get("Content-Type"),
+			Signature:   r.Header.Get(notify.SignatureHeader),
+			Body:        body,
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// Double-quoted secret with escaped quotes, backslash, dollar, and hash must
+	// parse identically in notify.sh and Go's notify.LoadEnv.
+	envPath := filepath.Join(t.TempDir(), "parity.env")
+	envContent := strings.Join([]string{
+		"WEBHOOK_URL=" + srv.URL + "#frag # comment",
+		`export WEBHOOK_SECRET="sec\"ret\\\$123#keep"`,
+		`BOT="grok\"bot"`,
+	}, "\r\n") + "\r\n"
+	if err := os.WriteFile(envPath, []byte(envContent), 0o600); err != nil {
+		t.Fatalf("write env: %v", err)
+	}
+	goEnv, err := notify.LoadEnv(envPath)
+	if err != nil {
+		t.Fatalf("notify.LoadEnv: %v", err)
+	}
+
+	runNotifyHook(t, script, `{"conversationId":"c1","rootConversationId":"c1","fullyIdle":true,"response":"hi"}`,
+		[]string{"AGY_BOT_HOOK_ENV=" + envPath})
+	req := waitWebhook(t, received)
+	if wantSig := notify.Sign(req.Body, goEnv.WebhookSecret); req.Signature != wantSig {
+		t.Fatalf("notify.sh sig = %q, want Go notify.Sign = %q (secret=%q)", req.Signature, wantSig, goEnv.WebhookSecret)
+	}
+	var got struct {
+		Bot string `json:"bot"`
+	}
+	if err := json.Unmarshal(req.Body, &got); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if got.Bot != goEnv.Bot {
+		t.Fatalf("notify.sh bot = %q, want Go LoadEnv bot = %q", got.Bot, goEnv.Bot)
+	}
 }
 
 func TestNotifyHookDoesNotBlockOnSlowWebhook(t *testing.T) {
 	requireHookDeps(t)
 	script := writeNotifyScript(t)
 
+	started := make(chan struct{}, 1)
 	release := make(chan struct{})
-	defer close(release)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
 		select {
 		case <-release:
 		case <-time.After(3 * time.Second):
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
+	// LIFO: release handler BEFORE srv.Close waits for active connections.
 	defer srv.Close()
+	defer close(release)
 
 	envPath := filepath.Join(t.TempDir(), "slow.env")
 	if err := os.WriteFile(envPath, []byte("WEBHOOK_URL="+srv.URL+"\nWEBHOOK_SECRET=s\nBOT=b\n"), 0o600); err != nil {
@@ -388,5 +463,11 @@ func TestNotifyHookDoesNotBlockOnSlowWebhook(t *testing.T) {
 		[]string{"AGY_BOT_HOOK_ENV=" + envPath})
 	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
 		t.Fatalf("notify.sh blocked for %v waiting on slow webhook", elapsed)
+	}
+	// Confirm the background curl actually reached the server (test cannot pass vacuously).
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("background webhook request never reached slow server")
 	}
 }

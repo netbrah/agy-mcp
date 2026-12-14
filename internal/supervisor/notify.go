@@ -42,6 +42,16 @@ func resolveHost() string {
 	return defaultHost
 }
 
+func resolveConversationID(jobDir string, m jobstore.Meta, res *streamjson.Result) string {
+	if res != nil && res.ConversationID != "" {
+		return res.ConversationID
+	}
+	if prog, ok := jobstore.ReadProgressDir(jobDir); ok && prog.ConversationID != "" {
+		return prog.ConversationID
+	}
+	return m.ConversationID
+}
+
 // buildDonePayload assembles the terminal webhook payload from job metadata,
 // agy's decoded result (when present), and the resolved exit code.
 func buildDonePayload(jobDir string, m jobstore.Meta, bot string, res *streamjson.Result, exitCode int, now time.Time) notify.DonePayload {
@@ -55,14 +65,7 @@ func buildDonePayload(jobDir string, m jobstore.Meta, bot string, res *streamjso
 		mode = defaultMode
 	}
 
-	var convID string
-	if res != nil && res.ConversationID != "" {
-		convID = res.ConversationID
-	} else if prog, ok := jobstore.ReadProgressDir(jobDir); ok && prog.ConversationID != "" {
-		convID = prog.ConversationID
-	} else {
-		convID = m.ConversationID
-	}
+	convID := resolveConversationID(jobDir, m, res)
 
 	var status string
 	if res != nil && res.Status != "" {
@@ -92,6 +95,8 @@ func buildDonePayload(jobDir string, m jobstore.Meta, bot string, res *streamjso
 		switch {
 		case res.Response != "":
 			final = notify.TruncateRunes(res.Response, notify.MaxFinalRunes)
+		case len(res.StructuredOutput) > 0:
+			final = notify.TruncateRunes(string(res.StructuredOutput), notify.MaxFinalRunes)
 		case res.Error != "":
 			final = notify.TruncateRunes(res.Error, notify.MaxFinalRunes)
 		}
@@ -170,7 +175,15 @@ func writeNotified(jobDir string) error {
 		_ = f.Close()
 		return err
 	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	// Pin 0600 explicitly regardless of process umask, matching jobstore.writeFileAtomic.
+	if err := os.Chmod(tmpName, 0o600); err != nil {
 		return err
 	}
 	if err := os.Rename(tmpName, filepath.Join(jobDir, jobstore.NotifiedFile)); err != nil {

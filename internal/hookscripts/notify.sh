@@ -1,8 +1,8 @@
 #!/bin/sh
 # Antigravity Stop hook for agy-sub (SPEC.md).
 # Must never block agy: always prints {} on stdout and exits 0.
-# Only posts when AGY_BOT_HOOK_ENV is explicitly set (by a real job's
-# supervisor via Meta.HookEnv, or an explicit human run) and readable.
+# Only posts when AGY_BOT_HOOK_ENV is set by a real job (exported by the
+# supervisor from Meta.HookEnv, or set explicitly for a human run) and readable.
 
 finish() {
 	printf '{}\n'
@@ -12,7 +12,7 @@ finish() {
 # Drain stdin before any early exit so agy never hits SIGPIPE writing the hook payload.
 payload=$(cat 2>/dev/null || true)
 
-if [ -z "${AGY_BOT_HOOK_ENV:-}" ] || [ ! -r "$AGY_BOT_HOOK_ENV" ]; then
+if [ -z "${AGY_BOT_HOOK_ENV:-}" ] || [ ! -f "$AGY_BOT_HOOK_ENV" ] || [ ! -r "$AGY_BOT_HOOK_ENV" ]; then
 	finish
 fi
 
@@ -27,61 +27,79 @@ fi
 # Keep any files created inside the job dir owner-only (0600).
 umask 077
 
-WEBHOOK_URL=""
-WEBHOOK_SECRET=""
-BOT=""
-# Parse KEY=value lines instead of sourcing so unquoted query strings (&) or
-# special characters in secrets are never interpreted as shell syntax.
-parse_env_file() {
-	env_file=$1
-	cr=$(printf '\r')
-	while IFS= read -r line || [ -n "$line" ]; do
-		line=${line%"$cr"}
-		line=${line#"${line%%[![:space:]]*}"}
-		case "$line" in
-			''|'#'*) continue ;;
-			export[[:space:]]*)
-				line=${line#export}
-				line=${line#"${line%%[![:space:]]*}"}
-				;;
-		esac
-		case "$line" in
-			*=*) ;;
-			*) continue ;;
-		esac
-		key=${line%%=*}
-		val=${line#*=}
-		key=${key%"${key##*[![:space:]]}"}
-		val=${val#"${val%%[![:space:]]*}"}
-		case "$val" in
-			\'*)
-				val=${val#\'}
-				val=${val%%\'*}
-				;;
-			\"*)
-				val=${val#\"}
-				val=${val%%\"*}
-				;;
-			*)
-				case "$val" in
-					*[[:space:]]'#'*) val=$(printf '%s' "$val" | sed 's/[[:space:]]#.*$//') ;;
-				esac
-				val=${val%"${val##*[![:space:]]}"}
-				;;
-		esac
-		case "$key" in
-			WEBHOOK_URL)    WEBHOOK_URL=$val ;;
-			WEBHOOK_SECRET) WEBHOOK_SECRET=$val ;;
-			BOT)            BOT=$val ;;
-		esac
-	done < "$env_file"
-}
-parse_env_file "$AGY_BOT_HOOK_ENV"
+# Parse KEY=value lines via jq instead of shell sourcing so unquoted query
+# strings (&), escaped quotes in double-quoted secrets, or special characters
+# match Go's notify.LoadEnv exactly and are never executed as shell syntax.
+env_json=$(jq -Rs '
+	def ltrim: sub("^[ \t]+"; "");
+	def rtrim: sub("[ \t]+$"; "");
+	def unescape_dq:
+		explode as $cs
+		| {i: 0, n: ($cs | length), out: [], done: false}
+		| until(.done or .i >= .n;
+			($cs[.i]) as $c
+			| if $c == 34 then
+				.done = true
+			  elif $c == 92 and (.i + 1) < .n then
+				($cs[.i + 1]) as $nxt
+				| .out += (
+					if $nxt == 34 or $nxt == 92 or $nxt == 36 then [$nxt]
+					elif $nxt == 110 then [10]
+					elif $nxt == 114 then [13]
+					elif $nxt == 116 then [9]
+					else [92, $nxt]
+					end
+				)
+				| .i += 2
+			  else
+				.out += [$c]
+				| .i += 1
+			  end
+		)
+		| .out | implode;
+	def parse_val($raw):
+		($raw | ltrim) as $s
+		| (($s | length) < ($raw | length)) as $had_space
+		| if $s == "" then ""
+		  elif ($s | startswith("\u0027")) then
+			($s[1:]) as $rest
+			| ($rest | index("\u0027")) as $end
+			| if $end != null then $rest[0:$end] else ($rest | rtrim) end
+		  elif ($s | startswith("\"")) then
+			($s[1:] | unescape_dq)
+		  elif ($s | startswith("#")) and $had_space then
+			""
+		  else
+			$s | sub("[ \t]#.*$"; "") | rtrim
+		  end;
+	reduce (split("\n")[]) as $rawLine (
+		{WEBHOOK_URL: "", WEBHOOK_SECRET: "", BOT: ""};
+		($rawLine | sub("\r$"; "") | ltrim | rtrim) as $line0
+		| if $line0 == "" or ($line0 | startswith("#")) then .
+		  else
+			(if ($line0 | test("^export[ \t]")) then ($line0 | sub("^export[ \t]+"; "") | ltrim) else $line0 end) as $line
+			| ($line | index("=")) as $eq
+			| if $eq == null then .
+			  else
+				($line[0:$eq] | rtrim) as $key
+				| parse_val($line[$eq+1:]) as $val
+				| if $key == "WEBHOOK_URL" or $key == "WEBHOOK_SECRET" or $key == "BOT" then .[$key] = $val else . end
+			  end
+		  end
+	)
+' "$AGY_BOT_HOOK_ENV" 2>/dev/null || true)
 
+WEBHOOK_URL=$(printf '%s' "$env_json" | jq -r '.WEBHOOK_URL // ""' 2>/dev/null || true)
+WEBHOOK_SECRET=$(printf '%s' "$env_json" | jq -r '.WEBHOOK_SECRET // ""' 2>/dev/null || true)
+BOT=$(printf '%s' "$env_json" | jq -r '.BOT // ""' 2>/dev/null || true)
+
+cr=$(printf '\r')
 post_bg() {
 	body=$1
 	[ -n "$WEBHOOK_URL" ] || return 0
-	sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" 2>/dev/null | awk '{print $NF}')
+	sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" 2>/dev/null || true)
+	sig=${sig%"$cr"}
+	sig=${sig##* }
 	[ -n "$sig" ] || return 0
 	# Close all inherited stdio fds on the background subshell so callers
 	# reading stdout/stderr return immediately instead of waiting on curl.
@@ -90,22 +108,23 @@ post_bg() {
 			-H 'Content-Type: application/json' \
 			-H "X-Hub-Signature-256: sha256=$sig" \
 			--data-binary @- \
-			"$WEBHOOK_URL" >/dev/null 2>&1 || true
+			-- "$WEBHOOK_URL" >/dev/null 2>&1 || true
 	) </dev/null >/dev/null 2>&1 &
 }
 
-conv_id=$(printf '%s' "$payload" | jq -r '.conversationId // .conversation_id // ""')
-root_id=$(printf '%s' "$payload" | jq -r '.rootConversationId // .root_conversation_id // .conversationId // .conversation_id // ""')
-reason=$(printf '%s' "$payload" | jq -r '.terminationReason // .termination_reason // .reason // ""')
+conv_id=$(printf '%s' "$payload" | jq -r 'first((.conversationId, .conversation_id) | select(type == "string" and length > 0)) // ""' 2>/dev/null || true)
+root_id=$(printf '%s' "$payload" | jq -r 'first((.rootConversationId, .root_conversation_id, .conversationId, .conversation_id) | select(type == "string" and length > 0)) // ""' 2>/dev/null || true)
+reason=$(printf '%s' "$payload" | jq -r 'first((.terminationReason, .termination_reason, .reason) | select(type == "string" and length > 0)) // ""' 2>/dev/null || true)
 fully_idle_json=$(printf '%s' "$payload" | jq -r '
 	if has("fullyIdle") then
-		if .fullyIdle == null then "null" elif .fullyIdle then "true" else "false" end
+		if .fullyIdle == null then "null" elif .fullyIdle == false then "false" else "true" end
 	elif has("fully_idle") then
-		if .fully_idle == null then "null" elif .fully_idle then "true" else "false" end
+		if .fully_idle == null then "null" elif .fully_idle == false then "false" else "true" end
 	else
 		"null"
 	end
-')
+' 2>/dev/null || true)
+[ -n "$fully_idle_json" ] || fully_idle_json="null"
 
 if [ -n "${AGYBOT_JOB_DIR:-}" ]; then
 	kind=""
@@ -118,7 +137,7 @@ if [ -n "${AGYBOT_JOB_DIR:-}" ]; then
 		finish
 	fi
 
-	ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+	ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)
 	ev_line=$(jq -cn \
 		--arg ts "$ts" \
 		--arg kind "$kind" \
@@ -126,14 +145,14 @@ if [ -n "${AGYBOT_JOB_DIR:-}" ]; then
 		--arg root "$root_id" \
 		--arg reason "$reason" \
 		--argjson fully_idle "$fully_idle_json" \
-		'{ts:$ts, kind:$kind, conversation_id:$conv, root:$root, reason:$reason, fully_idle:$fully_idle}')
+		'{ts:$ts, kind:$kind, conversation_id:$conv, root:$root, reason:$reason, fully_idle:$fully_idle}' 2>/dev/null || true)
 	if [ -n "$ev_line" ] && [ -d "$AGYBOT_JOB_DIR" ]; then
 		printf '%s\n' "$ev_line" >> "$AGYBOT_JOB_DIR/events.ndjson" 2>/dev/null || true
 	fi
 
 	if [ -n "$WEBHOOK_URL" ] && [ -d "$AGYBOT_JOB_DIR" ]; then
 		last_file="$AGYBOT_JOB_DIR/.last_progress"
-		now=$(date +%s)
+		now=$(date +%s 2>/dev/null || printf '0')
 		last=0
 		if [ -r "$last_file" ]; then
 			raw_last=$(cat "$last_file" 2>/dev/null || true)
@@ -143,13 +162,18 @@ if [ -n "${AGYBOT_JOB_DIR:-}" ]; then
 			esac
 		fi
 		if [ "$last" -eq 0 ] || [ $((now - last)) -ge 60 ]; then
-			printf '%s\n' "$now" > "$last_file" 2>/dev/null || true
+			# Write via temp file + rename so concurrent hooks never observe a
+			# truncated empty .last_progress file.
+			tmp_last="$last_file.tmp.$$"
+			if printf '%s\n' "$now" > "$tmp_last" 2>/dev/null; then
+				mv -f "$tmp_last" "$last_file" 2>/dev/null || rm -f "$tmp_last" 2>/dev/null || true
+			fi
 			job_id=""
 			if [ -r "$AGYBOT_JOB_DIR/meta.json" ]; then
 				job_id=$(jq -r '.id // empty' "$AGYBOT_JOB_DIR/meta.json" 2>/dev/null || true)
 			fi
 			if [ -z "$job_id" ]; then
-				job_id=$(basename "$AGYBOT_JOB_DIR")
+				job_id=$(basename "$AGYBOT_JOB_DIR" 2>/dev/null || true)
 			fi
 			case "$kind" in
 				worker_stop)
@@ -173,7 +197,7 @@ if [ -n "${AGYBOT_JOB_DIR:-}" ]; then
 				--arg conv "$conv_id" \
 				--arg kind "$kind" \
 				--arg summary "$summary" \
-				'{source:"agy-sub", event:"progress", bot:$bot, job_id:$job_id, conversation_id:$conv, kind:$kind, summary:$summary}')
+				'{source:"agy-sub", event:"progress", bot:$bot, job_id:$job_id, conversation_id:$conv, kind:$kind, summary:$summary}' 2>/dev/null || true)
 			[ -n "$prog_body" ] && post_bg "$prog_body"
 		fi
 	fi
@@ -185,13 +209,13 @@ if [ "$conv_id" != "$root_id" ] || [ "$fully_idle_json" = "false" ]; then
 	finish
 fi
 
-cwd=$(printf '%s' "$payload" | jq -r '.cwd // .workingDirectory // ""')
-model=$(printf '%s' "$payload" | jq -r '.model // .modelId // ""')
-prompt=$(printf '%s' "$payload" | jq -r '(.prompt // .userPrompt // "") | .[0:300]')
-transcript_path=$(printf '%s' "$payload" | jq -r '.transcriptPath // .transcript_path // (if (.transcript | type) == "string" then .transcript else "" end) // ""')
+cwd=$(printf '%s' "$payload" | jq -r 'first((.cwd, .workingDirectory) | select(type == "string" and length > 0)) // ""' 2>/dev/null || true)
+model=$(printf '%s' "$payload" | jq -r 'first((.model, .modelId) | select(type == "string" and length > 0)) // ""' 2>/dev/null || true)
+prompt=$(printf '%s' "$payload" | jq -r '(first((.prompt, .userPrompt) | select(type == "string" and length > 0)) // "") | .[0:300]' 2>/dev/null || true)
+transcript_path=$(printf '%s' "$payload" | jq -r 'first((.transcriptPath, .transcript_path, .transcript) | select(type == "string" and length > 0)) // ""' 2>/dev/null || true)
 
 final=""
-if [ -n "$transcript_path" ] && [ -r "$transcript_path" ]; then
+if [ -n "$transcript_path" ] && [ -f "$transcript_path" ] && [ -r "$transcript_path" ]; then
 	final=$(jq -rs '
 		def non_empty: select(type == "string" and length > 0);
 		(if length == 1 and (.[0] | type) == "object" and (.[0].steps | type) == "array" then .[0].steps
@@ -231,7 +255,7 @@ if [ -n "$transcript_path" ] && [ -r "$transcript_path" ]; then
 	fi
 fi
 if [ -z "$final" ]; then
-	final=$(printf '%s' "$payload" | jq -r '(.final // .response // "") | .[0:3000]')
+	final=$(printf '%s' "$payload" | jq -r '(first((.final, .response) | select(type == "string" and length > 0)) // "") | .[0:3000]' 2>/dev/null || true)
 fi
 
 legacy_body=$(jq -cn \
@@ -242,7 +266,7 @@ legacy_body=$(jq -cn \
 	--arg reason "$reason" \
 	--arg prompt "$prompt" \
 	--arg final "$final" \
-	'{source:"agy-stop-hook", event:"done", bot:$bot, conversation_id:$conv, cwd:$cwd, model:$model, reason:$reason, prompt:$prompt, final:$final}')
+	'{source:"agy-stop-hook", event:"done", bot:$bot, conversation_id:$conv, cwd:$cwd, model:$model, reason:$reason, prompt:$prompt, final:$final}' 2>/dev/null || true)
 [ -n "$legacy_body" ] && post_bg "$legacy_body"
 
 finish

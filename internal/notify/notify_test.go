@@ -54,6 +54,26 @@ func TestLoadEnv(t *testing.T) {
 	if got != want {
 		t.Fatalf("LoadEnv = %+v, want %+v", got, want)
 	}
+
+	// Empty value followed by whitespace and a # comment must parse as empty,
+	// whereas a # immediately after = (no whitespace) is part of the value.
+	commentPath := filepath.Join(dir, "comment.env")
+	commentContent := "WEBHOOK_URL= # placeholder\nWEBHOOK_SECRET=#raw-hash\nBOT=\t# empty\n"
+	if err := os.WriteFile(commentPath, []byte(commentContent), 0o600); err != nil {
+		t.Fatalf("write comment env file: %v", err)
+	}
+	gotComment, err := LoadEnv(commentPath)
+	if err != nil {
+		t.Fatalf("LoadEnv(comment): %v", err)
+	}
+	wantComment := Env{
+		WebhookURL:    "",
+		WebhookSecret: "#raw-hash",
+		Bot:           "",
+	}
+	if gotComment != wantComment {
+		t.Fatalf("LoadEnv(comment) = %+v, want %+v", gotComment, wantComment)
+	}
 }
 
 func TestLoadEnvMissingFile(t *testing.T) {
@@ -313,5 +333,33 @@ func TestPostRespectsContextCancelDuringBackoff(t *testing.T) {
 	}
 	if got := attempts.Load(); got != 1 {
 		t.Fatalf("attempts = %d, want 1", got)
+	}
+}
+
+func TestPostRetriesPerAttemptTimeout(t *testing.T) {
+	var attempts atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) == 1 {
+			select {
+			case <-release:
+			case <-time.After(time.Second):
+			}
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	client := &http.Client{Timeout: 50 * time.Millisecond}
+	err := post(t.Context(), client, Env{WebhookURL: srv.URL, WebhookSecret: "s"}, map[string]string{"ok": "1"}, func(int) time.Duration {
+		return time.Millisecond
+	})
+	if err != nil {
+		t.Fatalf("post after timeout retry returned %v, want nil", err)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("attempts = %d, want 2", got)
 	}
 }

@@ -25,7 +25,8 @@ Jobs notify the owning bot directly via webhook when they finish (or fail), so c
 | `AGY_MCP_AGY_PATH` | `agy` on `PATH` | Path to the `agy` binary. |
 | `AGY_MCP_STATE_DIR` | `$XDG_STATE_HOME/agy-mcp` | Private (`0700`) job state directory on this host. |
 | `AGY_MCP_DEFAULT_MODEL` | `agy` default | Default model id when `--model` is omitted. |
-| `AGY_BOT_HOOK_ENV` | (none) | Default value for `--hook-env` on `agy-sub start`. |
+| `AGY_BOT` | (none) | Bot name. Selects `~/.config/agy-bot-hook/<AGY_BOT>.env` when `AGY_BOT_HOOK_ENV` is unset. The file must be mode `600`. If that file is absent, `WEBHOOK_URL`, `WEBHOOK_SECRET`, and `BOT` (defaulting to `AGY_BOT`) are the fallback and are not written to disk. |
+| `AGY_BOT_HOOK_ENV` | (none) | Explicit env-file path. When set it wins over `AGY_BOT`. The file must be mode `600`. Default value for `--hook-env` on `agy-sub start`. |
 
 ## Subcommands
 
@@ -201,7 +202,7 @@ WEBHOOK_SECRET=replace-with-shared-secret
 BOT=mybot
 ```
 
-Keep permissions at `0600`. Repeat `agy-sub install-hooks --bot <other-bot>` to add env files for additional bots sharing the same Mac; existing `.env` files are never overwritten.
+Keep permissions at `0600`. `agy-mcp` and `agy-sub` refuse to start, and `notify.sh` refuses to post, when the file is any other mode. Repeat `agy-sub install-hooks --bot <other-bot>` to add env files for additional bots sharing the same Mac; existing `.env` files are never overwritten.
 
 ### How Mac execution works
 

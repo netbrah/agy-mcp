@@ -3,6 +3,7 @@ package supervisor
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,8 @@ import (
 
 func TestMain(m *testing.M) {
 	_ = os.Unsetenv("AGY_BOT_HOOK_ENV")
+	_ = os.Unsetenv("AGY_BOT")
+	_ = os.Unsetenv("AGY_BOT_HOOK_FROM_ENV")
 	_ = os.Unsetenv("AGYBOT_JOB_DIR")
 	os.Exit(m.Run())
 }
@@ -202,5 +205,61 @@ func TestNotifyDoneFailureLogsAndOmitsSentinel(t *testing.T) {
 	notifyDone(dir, jobstore.Meta{ID: "job-missing", HookEnv: filepath.Join(dir, "missing.env")}, nil, 1, &errBuf)
 	if !strings.Contains(errBuf.String(), "could not load hook env") {
 		t.Fatalf("err log = %q, want load hook env error", errBuf.String())
+	}
+}
+
+func TestNotifyDonePostsFromProcessEnv(t *testing.T) {
+	t.Setenv("AGYSUB_TEST_ALLOW_NOTIFY", "1")
+	t.Setenv(notify.EnvHookFromProcess, "1")
+	t.Setenv("WEBHOOK_SECRET", "s")
+	t.Setenv("BOT", "from-env")
+
+	gotBody := make(chan []byte, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotBody <- b
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	t.Setenv("WEBHOOK_URL", srv.URL)
+
+	dir := t.TempDir()
+	var errBuf bytes.Buffer
+	notifyDone(dir, jobstore.Meta{ID: "job-env", Command: "boost"}, &streamjson.Result{Status: streamjson.StatusSuccess}, 0, &errBuf)
+	if errBuf.Len() != 0 {
+		t.Fatalf("err log = %q", errBuf.String())
+	}
+	var body []byte
+	select {
+	case body = <-gotBody:
+	default:
+		t.Fatal("webhook was not posted")
+	}
+	var got notify.DonePayload
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("unmarshal body %q: %v", body, err)
+	}
+	if got.Bot != "from-env" || got.JobID != "job-env" || got.Event != notify.EventDone {
+		t.Fatalf("payload = %+v", got)
+	}
+}
+
+func TestNotifyDoneIgnoresAmbientWebhookWithoutMarker(t *testing.T) {
+	t.Setenv("AGYSUB_TEST_ALLOW_NOTIFY", "1")
+	t.Setenv(notify.EnvHookFromProcess, "")
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	t.Setenv("WEBHOOK_URL", srv.URL)
+	t.Setenv("WEBHOOK_SECRET", "s")
+	t.Setenv("BOT", "ambient")
+
+	dir := t.TempDir()
+	notifyDone(dir, jobstore.Meta{ID: "job-ambient"}, &streamjson.Result{Status: streamjson.StatusSuccess}, 0, &bytes.Buffer{})
+	if got := hits.Load(); got != 0 {
+		t.Fatalf("webhook hits = %d, want 0 without %s", got, notify.EnvHookFromProcess)
 	}
 }

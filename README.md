@@ -39,6 +39,88 @@ Prebuilt binaries for Linux, macOS and Windows are on the [releases page](https:
 
 You also need **agy 1.1.15 or newer** on `PATH`, signed in. agy-mcp uses agy's own sign-in; for hosts without a browser see [Sign-in](doc/setup.md#sign-in). Run `agy-mcp doctor` to check the setup.
 
+## Agent plugin
+
+This fork is also an [Agent Plugin](https://agent-plugins.org/specification): root `plugin.json` and `mcp.json`, plus the `agy-subagent` skill. Any Grok Bot or Cursor agent installs the same plugin. Nothing here is published to a marketplace.
+
+The manifest is Agent Plugins 1.0.0. That schema is closed, so the Cursor `variables` object (the same JSON Schema the Cursor plugin docs put at the top level of a Grok Build manifest) lives at `extensions["com.cursor"].variables`. Secrets are only `${AGY_BOT}`, `${WEBHOOK_URL}`, and `${WEBHOOK_SECRET}` placeholders. No secret values are in the repo.
+
+### Per-bot setup
+
+Create the env file for that bot, mode 600, and set the plugin variable `AGY_BOT` to the file's name without `.env`. Every bot uses the same plugin with its own `AGY_BOT`.
+
+```bash
+mkdir -p ~/.config/agy-bot-hook
+install -m 600 /dev/null ~/.config/agy-bot-hook/mybot.env
+cat > ~/.config/agy-bot-hook/mybot.env <<'EOF'
+WEBHOOK_URL=
+WEBHOOK_SECRET=
+BOT=mybot
+EOF
+chmod 600 ~/.config/agy-bot-hook/mybot.env
+```
+
+Fill `WEBHOOK_URL` and `WEBHOOK_SECRET` in that file. Do not commit it.
+
+Resolution order, in `agy-mcp` and `agy-sub`:
+
+1. `AGY_BOT_HOOK_ENV`, when set, is the env file. It must exist and be mode 600.
+2. Otherwise `AGY_BOT` selects `~/.config/agy-bot-hook/${AGY_BOT}.env`. A file that exists and is not mode 600 is a startup error (`chmod 600` the file). `notify.sh` also refuses to post and writes that error to stderr.
+3. If `AGY_BOT` is set and the file is absent, the process falls back to `WEBHOOK_URL`, `WEBHOOK_SECRET`, and `BOT` (BOT defaults to `AGY_BOT`). Those values are not written to disk. Set them as the optional plugin variables, or export them. A value that is still the literal `${NAME}` is treated as unset.
+
+`AGY_BOT` must be a single file name (letters, digits, `.`, `_`, `-`).
+
+### Prove it locally
+
+Build the server, copy the plugin into the local plugin directory, validate both JSON files, and list tools over stdio. `./scripts/agy-mcp-plugin` is the stdio command: it execs `bin/agy-mcp`, then `agy-mcp` on `PATH`, and otherwise runs `go build`.
+
+```bash
+go build -o bin/agy-mcp .
+mkdir -p ~/.cursor/plugins/local/agy-mcp/bin
+cp plugin.json mcp.json ~/.cursor/plugins/local/agy-mcp/
+cp -a skills scripts ~/.cursor/plugins/local/agy-mcp/
+cp bin/agy-mcp ~/.cursor/plugins/local/agy-mcp/bin/
+chmod 755 ~/.cursor/plugins/local/agy-mcp/scripts/agy-mcp-plugin
+
+# Schemas: https://agent-plugins.org/schemas/1.0.0/plugin.schema.json
+#          https://agent-plugins.org/schemas/1.0.0/mcp.schema.json
+python3 - <<'PY'
+import json, urllib.request
+from jsonschema import Draft202012Validator
+for name in ("plugin.json", "mcp.json"):
+    doc = json.load(open(name))
+    schema = json.load(urllib.request.urlopen(doc["$schema"]))
+    Draft202012Validator(schema).validate(doc)
+    print(name, "ok")
+PY
+
+# initialize + tools/list. Read each response before closing stdin.
+# Unset AGY_BOT so a missing env file is not required.
+python3 - <<'PY'
+import json, os, subprocess
+env = os.environ.copy()
+for key in ("AGY_BOT", "AGY_BOT_HOOK_ENV", "AGY_BOT_HOOK_FROM_ENV"):
+    env.pop(key, None)
+proc = subprocess.Popen(["./bin/agy-mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+
+def send(msg):
+    proc.stdin.write((json.dumps(msg) + "\n").encode())
+    proc.stdin.flush()
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "proof", "version": "0"}}})
+print(proc.stdout.readline().decode())
+send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+listed = json.loads(proc.stdout.readline())
+proc.stdin.close()
+proc.wait(timeout=5)
+for tool in listed["result"]["tools"]:
+    print(tool["name"])
+PY
+```
+
+A conforming client expands `${PLUGIN_ROOT}` in `cwd` and resolves `./scripts/agy-mcp-plugin` against the plugin root. The command field is not expanded. Grok Build's plugin reference (checked 2026-12-14) says that client expands `${CURSOR_PLUGIN_ROOT}` and does not expand `${PLUGIN_ROOT}`, which the 1.0.0 `mcp.schema.json` rejects in `cwd`. Until that client follows the schema, point it at `agy-mcp` on `PATH` or run the launcher by its absolute path.
+
 ## Use
 
 In Claude Code:
@@ -77,6 +159,7 @@ agy_run_sync(
 - [Completion wake for Claude Code](doc/claude-code.md): a hook that wakes Claude when a job finishes, so it does not have to poll
 - [Upgrading](doc/upgrading.md): from v1 and from early v2 releases
 - [AGENTS.md](AGENTS.md): building, testing and contributing
+- [Agent plugin](#agent-plugin): install the same MCP server and skill for any bot, with per-bot `AGY_BOT`
 
 ## Sponsor
 

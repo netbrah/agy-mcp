@@ -66,6 +66,8 @@ Settings come from the server's environment.
 
 None of these variables reach agy. agy-mcp removes every variable whose name starts with `AGY_MCP_` (in any letter case on Windows) from the environment of each agy process it starts, so a hook, MCP server or wrapper that agy starts does not inherit them from agy-mcp. If such a program needs one, set it where that program is configured.
 
+`AGY_BOT` selects `~/.config/agy-bot-hook/<AGY_BOT>.env`. On POSIX that file must be mode 600 or the server refuses to start. `AGY_BOT_HOOK_ENV`, when set, is an explicit path to that file and wins over `AGY_BOT`. If `AGY_BOT` is set and the file is absent, `WEBHOOK_URL`, `WEBHOOK_SECRET`, and `BOT` (defaulting to `AGY_BOT`) are used instead and are not written to disk. See [agy-sub](agy-sub.md#environment-variables).
+
 ### State directory
 
 On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others. `jobs/` and `locks/` must not be symbolic links; the state directory itself may be one, and its target is checked. On every platform, a regular file where one of the three directories belongs also fails the check. agy-mcp creates all three with mode 0700 when the server starts, so a default install passes.

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Locate or build the agy-mcp stdio server and exec it.
+# Per-bot identity is resolved by the server from AGY_BOT and the env file
+# ~/.config/agy-bot-hook/${AGY_BOT}.env (mode 600), with WEBHOOK_URL,
+# WEBHOOK_SECRET, and BOT as the fallback when that file is absent.
+set -eu
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+bin="$root/bin/agy-mcp"
+if [ ! -x "$bin" ]; then
+	if command -v agy-mcp >/dev/null 2>&1; then
+		bin=$(command -v agy-mcp)
+	else
+		mkdir -p "$root/bin"
+		echo "agy-mcp: building $bin" >&2
+		(cd "$root" && go build -o "$bin" .)
+	fi
+fi
+exec "$bin" "$@"

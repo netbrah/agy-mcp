@@ -22,6 +22,8 @@ func TestMain(m *testing.M) {
 	// Never inherit real bot webhook/job env vars into tests so a test run
 	// cannot touch or post to a live webhook.
 	_ = os.Unsetenv(envBotHookEnv)
+	_ = os.Unsetenv("AGY_BOT")
+	_ = os.Unsetenv("AGY_BOT_HOOK_FROM_ENV")
 	_ = os.Unsetenv("AGYBOT_JOB_DIR")
 	os.Exit(m.Run())
 }

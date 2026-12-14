@@ -89,6 +89,17 @@ func TestValidateHookEnvPOSIX(t *testing.T) {
 			t.Fatalf("validateHookEnv(unreadable) = %v, want not readable error", err)
 		}
 	})
+
+	t.Run("group readable file", func(t *testing.T) {
+		loose := filepath.Join(dir, "loose.env")
+		if err := os.WriteFile(loose, []byte("WEBHOOK_SECRET=s\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := validateHookEnv(loose)
+		if err == nil || !strings.Contains(err.Error(), "mode 600") {
+			t.Fatalf("validateHookEnv(loose) = %v, want a mode 600 error", err)
+		}
+	})
 }
 
 func TestStartJobPersistsCommandAndHookEnv(t *testing.T) {

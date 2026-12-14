@@ -55,7 +55,9 @@ func effectivePrompt(req StartRequest) string {
 }
 
 // validateHookEnv checks that path, when non-empty, is an absolute path to a
-// readable regular file. Empty path means no per-job hook env file.
+// readable regular file. On POSIX the file must be mode 600 so a webhook
+// secret is not group- or world-readable. Empty path means no per-job hook
+// env file.
 func validateHookEnv(path string) error {
 	if path == "" {
 		return nil
@@ -83,6 +85,9 @@ func validateHookEnv(path string) error {
 	}
 	if !finfo.Mode().IsRegular() {
 		return fmt.Errorf("hook_env %q must be a regular file", path)
+	}
+	if err := rejectLooseHookEnv(finfo); err != nil {
+		return fmt.Errorf("hook_env %q %w", path, err)
 	}
 	return nil
 }

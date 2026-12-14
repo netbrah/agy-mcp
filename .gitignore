@@ -1,5 +1,6 @@
 # Compiled binaries
 /agy-mcp
+/bin/
 /dist/
 *.exe
 *.test

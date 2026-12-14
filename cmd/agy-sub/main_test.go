@@ -371,8 +371,10 @@ func TestSteerErrorPropagationAndFlagOrder(t *testing.T) {
 				t.Fatalf("exit code = %d, want 1 (stdout=%q)", code, stdout)
 			}
 			msg := decodeErrorJSON(t, stdout)
-			if !strings.Contains(msg, "not implemented") {
-				t.Errorf("error = %q, want stub not implemented error", msg)
+			// Steer is implemented now: an unknown job must surface the manager's
+			// error (naming the job), proving args parsed in every flag order.
+			if !strings.Contains(msg, "job-1") {
+				t.Errorf("error = %q, want the manager's unknown-job error", msg)
 			}
 		})
 	}

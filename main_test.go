@@ -115,8 +115,12 @@ var buildBinary = sync.OnceValues(func() (string, error) {
 })
 
 func TestMain(m *testing.M) {
-	// Ensure root-package tests never inherit the host's real bot hook env or
-	// job dir when spawning the compiled agy-mcp binary.
+	// Drop the bot hook variables first: these tests run the agy-mcp binary,
+	// whose run-job supervisor passes its environment on to agy, so inheriting
+	// the owner's real AGY_BOT_HOOK_ENV (the live webhook URL and secret) or
+	// AGYBOT_JOB_DIR could let a hook post to the live bot or touch a real job.
+	// Tests that need either variable set it themselves, to temp files and
+	// httptest servers only.
 	_ = os.Unsetenv("AGY_BOT_HOOK_ENV")
 	_ = os.Unsetenv("AGYBOT_JOB_DIR")
 	code := m.Run()

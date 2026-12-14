@@ -21,10 +21,11 @@ const (
 )
 
 const (
-	// usageCommandName is the command.name the /usage envelope must carry before
-	// decodeUsageEnvelope trusts it. It is the literal agy prints (MEASURED
-	// against agy 1.2.16), mirrored in internal/testutil/fakeagy.go.
+	// usageCommandName is the subcommand and command.name the usage envelope must
+	// carry before decodeUsageEnvelope trusts it, mirrored in
+	// internal/testutil/fakeagy.go.
 	usageCommandName = "usage"
+	usageJSONFlag    = "--json"
 
 	usageProbeTimeout   = 30 * time.Second
 	usageProbeKillGrace = time.Second
@@ -40,9 +41,9 @@ const (
 	usageSnapshotFloor = 10 * time.Minute
 )
 
-// errUsageModelTurn marks a /usage reply that was a model turn rather than a
-// command answer: it spent quota. See decodeUsageEnvelope.
-var errUsageModelTurn = errors.New("agy answered /usage with a model turn")
+// errUsageModelTurn marks a usage probe reply that was a model turn rather than
+// a command answer: it spent quota. See decodeUsageEnvelope.
+var errUsageModelTurn = errors.New("agy answered usage probe with a model turn")
 
 // QuotaLevel is how little quota a group has left.
 type QuotaLevel string
@@ -72,8 +73,8 @@ type QuotaGroup struct {
 	Buckets     []QuotaBucket
 }
 
-// QuotaSnapshot is one reading of /usage. Levels are not stored: they depend on
-// the clock and the thresholds, so they are computed at read time.
+// QuotaSnapshot is one reading of `agy usage --json`. Levels are not stored:
+// they depend on the clock and the thresholds, so they are computed at read time.
 type QuotaSnapshot struct {
 	CheckedAt time.Time
 	Groups    []QuotaGroup
@@ -130,21 +131,16 @@ func (e *QuotaRefusalError) bucketPrefix() string {
 	return e.Bucket + " "
 }
 
-// usageProbeArgs is the argv of the quota probe. It is exactly this and nothing
-// more, because /usage only answers without a model turn when agy treats it as a
-// slash command: MEASURED against agy 1.2.16, adding --disable-slash-commands
-// makes `-p /usage` a model prompt (exit 0, num_turns 1, a fresh conversation id,
-// about 21.8k tokens, no command field), which spends quota. The no-turn
-// behaviour is documented in agy's changelog 1.1.11 ("-p \"/usage\" ... without
-// starting an agent turn, spending quota, or leaving a conversation behind"),
-// and agyver.Required is above that version.
+// usageProbeArgs is the argv of the quota probe: `agy usage --json`.
+// Using the dedicated usage subcommand avoids -p prompt mode altogether (no
+// conversation, no hooks, no model turn; SPEC.md).
 func usageProbeArgs() []string {
-	return []string{outputFormatFlag, jsonOutputFormat, promptFlag, "/" + usageCommandName}
+	return []string{usageCommandName, usageJSONFlag}
 }
 
-// usageEnvelope is the subset of `agy --output-format json -p /usage` the decoder
-// needs. Groups is a pointer so an absent or null array (a renamed field) differs
-// from a present empty one.
+// usageEnvelope is the subset of `agy usage --json` the decoder needs. Groups
+// is a pointer so an absent or null array (a renamed field) differs from a
+// present empty one.
 type usageEnvelope struct {
 	Status         string `json:"status"`
 	NumTurns       int    `json:"num_turns"`
@@ -167,8 +163,8 @@ type usageEnvelope struct {
 	} `json:"command"`
 }
 
-// decodeUsageEnvelope turns agy's /usage envelope into groups. Every shape it
-// does not recognize is an error, so a changed agy fails loudly instead of
+// decodeUsageEnvelope turns agy's usage JSON envelope into groups. Every shape
+// it does not recognize is an error, so a changed agy fails loudly instead of
 // reading as full quota. A bucket without remaining_fraction is skipped (agy has
 // disabled buckets, changelog 1.0.8; their shape is NOT MEASURED) but at least
 // one bucket must carry it when any group exists. An explicit empty groups array
@@ -178,8 +174,8 @@ func decodeUsageEnvelope(raw []byte) ([]QuotaGroup, error) {
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, fmt.Errorf("agy usage: parse json envelope: %w", err)
 	}
-	// A reply that is not the usage command but shows a model turn means /usage
-	// was treated as a prompt: report it distinctly so the caller stops probing.
+	// A reply that is not the usage command but shows a model turn means the
+	// probe spent quota: report it distinctly so the caller stops probing.
 	if env.Command.Name != usageCommandName && (env.NumTurns > 0 || env.ConversationID != "") {
 		return nil, fmt.Errorf("agy usage: envelope command %q with %d turn(s): %w", env.Command.Name, env.NumTurns, errUsageModelTurn)
 	}

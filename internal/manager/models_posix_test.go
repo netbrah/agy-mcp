@@ -178,7 +178,7 @@ func TestProbeErrorsOmitSeparatorWhenRedactedStderrIsEmpty(t *testing.T) {
 	}{
 		{"models", "agy models: exit status 3", func(m *Manager) error { _, err := m.ListModels(t.Context()); return err }},
 		{"agents", "agy agents: exit status 3", func(m *Manager) error { _, err := m.ListAgents(t.Context(), ""); return err }},
-		{"usage", "agy /usage: exit status 3", func(m *Manager) error { _, err := m.readUsage(t.Context()); return err }},
+		{"usage", "agy usage: exit status 3", func(m *Manager) error { _, err := m.readUsage(t.Context()); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})

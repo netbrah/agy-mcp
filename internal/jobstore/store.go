@@ -40,6 +40,8 @@ type Meta struct {
 	StartTimeTicks uint64        `json:"start_time_ticks,omitempty"` // supervisor start time (Linux /proc ticks, Windows FILETIME); 0 = unknown
 	BootID         string        `json:"boot_id"`
 	Timeout        time.Duration `json:"timeout,omitempty"`
+	Command        string        `json:"command,omitempty"`  // fork: slash command mode (swarm|boost|teamwork|run-workflow); "" = plain
+	HookEnv        string        `json:"hook_env,omitempty"` // fork: per-job bot env file, exported to agy as AGY_BOT_HOOK_ENV
 }
 
 // Exit-code sentinels the supervisor writes to the exit_code file and the
@@ -68,6 +70,11 @@ const (
 	CancelFile   = "cancel"        // manager -> supervisor cancel request sentinel
 	ProgressFile = "progress.json" // latest stream position (atomic rewrite)
 	ResultFile   = "result.json"   // terminal stream-json result payload (written once)
+
+	// fork (SPEC.md): steer inbox, hook event log, done-notification sentinel.
+	InboxDir     = "inbox"         // agy_steer messages, one file per message, claimed by the PreInvocation hook
+	EventsFile   = "events.ndjson" // Stop-hook progress events appended by the hook scripts
+	NotifiedFile = "notified"      // written once the done/failed webhook was posted
 	// CollectedFile is the marker an MCP tool writes as it returns a job's
 	// terminal outcome, so hook-wait can skip a wake that would carry nothing new
 	// (issue #194). It does not prove the client received the response. Existence

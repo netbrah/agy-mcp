@@ -206,12 +206,11 @@ func (cfg FakeAgy) version() string {
 //     value equals it, else from agentsPath. agy's agents listing carries plain
 //     name strings, not the {id,label} objects models does, which is why the two
 //     envelopes are rendered apart.
-//   - `agy --output-format json -p /usage`, the invocation the quota probe makes.
-//     All four tokens must match ($1=--output-format $2=json $3=-p $4=/usage), so
-//     a probe that adds any flag (notably --disable-slash-commands, which turns
-//     /usage into a model prompt) falls through to the run stream and fails the
-//     decoder, which pins the probe's argv end to end. Served from usagePath, with
-//     the configured Stderr and Exit like the listings.
+//   - `agy usage --json`, the invocation the quota probe makes. Both tokens
+//     must match ($#=2, $1=usage, $2=--json), so a probe that passes any other
+//     shape falls through to the run stream and fails the decoder, which pins
+//     the probe's argv end to end. Served from usagePath, with the configured
+//     Stderr and Exit like the listings.
 func (cfg FakeAgy) subcommandPreamble(modelsPath, agentsPath, projectAgentsPath, usagePath, errPath string) string {
 	// fake_agents works on its own positional parameters (the script's argv is
 	// untouched) and returns, falling through to the next check, for any shape other
@@ -235,7 +234,7 @@ fake_agents "$@"
 	return fmt.Sprintf("if [ \"$1\" = \"--version\" ]; then printf '%%s\\n' %q; exit 0; fi\n", cfg.version()) +
 		fmt.Sprintf("if [ \"$1\" = \"--output-format\" ] && [ \"$2\" = \"json\" ] && [ \"$3\" = \"models\" ]; then cat %q; cat %q 1>&2; exit %d; fi\n", modelsPath, errPath, cfg.Exit) +
 		fakeAgents +
-		fmt.Sprintf("if [ \"$1\" = \"--output-format\" ] && [ \"$2\" = \"json\" ] && [ \"$3\" = \"-p\" ] && [ \"$4\" = \"/usage\" ]; then cat %q; cat %q 1>&2; exit %d; fi\n", usagePath, errPath, cfg.Exit)
+		fmt.Sprintf("if [ \"$#\" -eq 2 ] && [ \"$1\" = \"usage\" ] && [ \"$2\" = \"--json\" ]; then cat %q; cat %q 1>&2; exit %d; fi\n", usagePath, errPath, cfg.Exit)
 }
 
 // usageEnvelopeJSON renders the JSON envelope agy prints for

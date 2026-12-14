@@ -71,10 +71,10 @@ func TestFakeAgyAnswersVersionProbe(t *testing.T) {
 	}
 }
 
-// The quota probe passes exactly four tokens. The fake answers that invocation
-// with the usage envelope and must not answer a variant that adds a flag, so a
-// probe regression (for instance --disable-slash-commands, which makes agy treat
-// /usage as a model prompt) fails the decoder instead of passing silently.
+// The quota probe passes `agy usage --json`. The fake answers that exact
+// two-token invocation with the usage envelope and must not answer a variant
+// with extra flags or the legacy `-p /usage` form, so a probe regression fails
+// the decoder instead of passing silently.
 func TestFakeAgyAnswersUsageProbe(t *testing.T) {
 	path := WriteFakeAgy(t, FakeAgy{Stdout: "unused", Usage: []FakeQuotaGroup{{
 		Name: "Gemini Models",
@@ -82,7 +82,7 @@ func TestFakeAgyAnswersUsageProbe(t *testing.T) {
 			ID: "5h", Name: "5h limit", Window: "5h", RemainingFraction: 0.5, ResetTime: "2026-10-04T11:32:45Z",
 		}},
 	}}})
-	res := runScript(t, 10*time.Second, path, "--output-format", "json", "-p", "/usage")
+	res := runScript(t, 10*time.Second, path, "usage", "--json")
 	if res.ExitCode != 0 {
 		t.Fatalf("exit = %d, want 0; stderr: %q", res.ExitCode, res.Stderr)
 	}
@@ -92,9 +92,15 @@ func TestFakeAgyAnswersUsageProbe(t *testing.T) {
 		}
 	}
 
-	res = runScript(t, 10*time.Second, path, "--output-format", "json", "--disable-slash-commands", "-p", "/usage")
-	if strings.Contains(res.Stdout, `"name":"usage"`) {
-		t.Fatalf("a probe with --disable-slash-commands was answered as a usage command: %q", res.Stdout)
+	for _, bad := range [][]string{
+		{"usage", "--json", "--extra"},
+		{"--output-format", "json", "-p", "/usage"},
+		{"--output-format", "json", "--disable-slash-commands", "-p", "/usage"},
+	} {
+		res = runScript(t, 10*time.Second, path, bad...)
+		if strings.Contains(res.Stdout, `"name":"usage"`) {
+			t.Fatalf("unexpected usage answer for %q: %q", bad, res.Stdout)
+		}
 	}
 }
 

@@ -28,6 +28,10 @@ type requestKeyFields struct {
 	JSONSchema       string        `json:"json_schema,omitempty"`
 	Timeout          time.Duration `json:"timeout,omitempty"`
 	Isolated         bool          `json:"isolated,omitempty"`
+	Command          string        `json:"command,omitempty"`
+	SkipInterview    bool          `json:"skip_interview,omitempty"`
+	HookEnv          string        `json:"hook_env,omitempty"`
+	DisableMemory    bool          `json:"disable_memory,omitempty"`
 }
 
 // requestKey identifies a normalized request for idempotency_key replays. It
@@ -74,6 +78,10 @@ func requestKey(req StartRequest) string {
 		JSONSchema:       req.JSONSchema,
 		Timeout:          req.Timeout,
 		Isolated:         req.Isolated,
+		Command:          req.Command,
+		SkipInterview:    req.SkipInterview,
+		HookEnv:          req.HookEnv,
+		DisableMemory:    req.DisableMemory,
 	})
 	if err != nil {
 		return ""
@@ -107,7 +115,7 @@ func sameRequest(meta jobstore.Meta, req StartRequest, args []string) bool {
 	if meta.RequestKey != "" {
 		return meta.RequestKey == requestKey(req)
 	}
-	if req.Isolated || meta.Cwd != req.Cwd {
+	if req.Isolated || req.Command != "" || req.SkipInterview || req.HookEnv != "" || req.DisableMemory || meta.Cwd != req.Cwd {
 		return false
 	}
 	if slices.Equal(meta.Args, args) {

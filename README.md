@@ -43,7 +43,7 @@ You also need **agy 1.1.15 or newer** on `PATH`, signed in. agy-mcp uses agy's o
 
 This fork is also an [Agent Plugin](https://agent-plugins.org/specification): root `plugin.json` and `mcp.json`, plus the `agy-subagent` skill. Any Grok Bot or Cursor agent installs the same plugin. Nothing here is published to a marketplace.
 
-The manifest is Agent Plugins 1.0.0. That schema is closed, so the Cursor `variables` object (the same JSON Schema the Cursor plugin docs put at the top level of a Grok Build manifest) lives at `extensions["com.cursor"].variables`. Secrets are only `${AGY_BOT}`, `${WEBHOOK_URL}`, and `${WEBHOOK_SECRET}` placeholders. No secret values are in the repo.
+Two manifests describe the same plugin. Portable clients read root `plugin.json` and `mcp.json` (Agent Plugins 1.0.0). That schema is closed, so the variables object lives at `extensions["com.cursor"].variables`, `cwd` is `${PLUGIN_ROOT}`, and `command` is `./scripts/agy-mcp-plugin`. Grok Build reads `.cursor-plugin/plugin.json`: the same name, description, version, and author name, with top-level `variables`, `skills` set to `./skills`, and an inline MCP server whose `command` and `cwd` use `${CURSOR_PLUGIN_ROOT}`. That inline `mcpServers` entry overrides root `mcp.json` for Grok Build, which does not expand `${PLUGIN_ROOT}`. The Cursor author object allows `name` and `email` only, so the mirror keeps the name and omits the root manifest's `url`. Secrets are only `${AGY_BOT}`, `${WEBHOOK_URL}`, and `${WEBHOOK_SECRET}` placeholders. No secret values are in the repo.
 
 ### Per-bot setup
 
@@ -101,7 +101,7 @@ import json, os, subprocess
 env = os.environ.copy()
 for key in ("AGY_BOT", "AGY_BOT_HOOK_ENV", "AGY_BOT_HOOK_FROM_ENV"):
     env.pop(key, None)
-proc = subprocess.Popen(["./bin/agy-mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+proc = subprocess.Popen(["./scripts/agy-mcp-plugin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
 
 def send(msg):
     proc.stdin.write((json.dumps(msg) + "\n").encode())
@@ -119,7 +119,7 @@ for tool in listed["result"]["tools"]:
 PY
 ```
 
-A conforming client expands `${PLUGIN_ROOT}` in `cwd` and resolves `./scripts/agy-mcp-plugin` against the plugin root. The command field is not expanded. Grok Build's plugin reference (checked 2026-12-14) says that client expands `${CURSOR_PLUGIN_ROOT}` and does not expand `${PLUGIN_ROOT}`, which the 1.0.0 `mcp.schema.json` rejects in `cwd`. Until that client follows the schema, point it at `agy-mcp` on `PATH` or run the launcher by its absolute path.
+A conforming Agent Plugins client expands `${PLUGIN_ROOT}` in `cwd` and resolves `./scripts/agy-mcp-plugin` against the plugin root. The command field is not expanded. Grok Build expands `${CURSOR_PLUGIN_ROOT}` in the mirror's `command` and `cwd` (plugin reference checked 2026-12-14) and does not expand `${PLUGIN_ROOT}`. The 1.0.0 `mcp.schema.json` rejects `${CURSOR_PLUGIN_ROOT}` in `cwd`, so that placeholder stays in `.cursor-plugin/plugin.json` only.
 
 ## Use
 

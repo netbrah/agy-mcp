@@ -68,6 +68,8 @@ None of these variables reach agy. agy-mcp removes every variable whose name sta
 
 `AGY_BOT` selects `~/.config/agy-bot-hook/<AGY_BOT>.env`. On POSIX that file must be mode 600 or the server refuses to start. `AGY_BOT_HOOK_ENV`, when set, is an explicit path to that file and wins over `AGY_BOT`. If `AGY_BOT` is set and the file is absent, `WEBHOOK_URL`, `WEBHOOK_SECRET`, and `BOT` (defaulting to `AGY_BOT`) are used instead and are not written to disk. See [agy-sub](agy-sub.md#environment-variables).
 
+The plugin ships two manifests. Portable clients read root `plugin.json` and `mcp.json` (Agent Plugins 1.0.0: `cwd` is `${PLUGIN_ROOT}`, command is `./scripts/agy-mcp-plugin`, variables under `extensions["com.cursor"]`). Grok Build reads `.cursor-plugin/plugin.json`: the same name, description, version, and author name, top-level `variables` (`AGY_BOT`, `WEBHOOK_URL`, `WEBHOOK_SECRET`), `skills` `./skills`, and an inline MCP server whose `command` and `cwd` use `${CURSOR_PLUGIN_ROOT}`. That entry overrides root `mcp.json`, which Grok Build would not expand. The Cursor author schema allows `name` and `email` only, so the mirror does not copy the root `author.url`.
+
 ### State directory
 
 On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others. `jobs/` and `locks/` must not be symbolic links; the state directory itself may be one, and its target is checked. On every platform, a regular file where one of the three directories belongs also fails the check. agy-mcp creates all three with mode 0700 when the server starts, so a default install passes.

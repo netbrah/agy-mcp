@@ -5,6 +5,9 @@ package hookscripts
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,8 +24,11 @@ import (
 // workspace PreInvocation hook and a steer message queued before the run, so
 // the hook fires before the first model call. It spends quota, so it runs only
 // with AGY_SMOKE=1 (and agy and jq on PATH). agy also loads the user's global
-// hooks; AGY_BOT_HOOK_ENV is stripped (TestMain and filteredEnv) so none of
-// them can find the owner's bot webhook through it.
+// hooks, so the real AGY_BOT_HOOK_ENV is stripped (TestMain and filteredEnv)
+// and replaced with a temp env file whose WEBHOOK_URL is a local httptest
+// server: a global notify hook that fires on this run posts there, never to the
+// owner's live bot, even if it would fall back to some default env file when
+// the variable is unset.
 func TestSteerHookRealAgySmoke(t *testing.T) {
 	if os.Getenv("AGY_SMOKE") != "1" {
 		t.Skip("set AGY_SMOKE=1 to run against the real agy")
@@ -72,7 +78,7 @@ func TestSteerHookRealAgySmoke(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, agy, "--add-dir", ws, "-p", "What is 2+2? Answer with just the number.")
 	cmd.Dir = ws
-	cmd.Env = append(filteredEnv(), "AGYBOT_JOB_DIR="+jobDir)
+	cmd.Env = append(filteredEnv(), "AGYBOT_JOB_DIR="+jobDir, "AGY_BOT_HOOK_ENV="+localHookEnv(t))
 	out, err := cmd.CombinedOutput()
 	t.Logf("agy output:\n%s", out)
 	if p, err := os.ReadFile(filepath.Join(jobDir, "last-payload.json")); err == nil {
@@ -91,4 +97,24 @@ func TestSteerHookRealAgySmoke(t *testing.T) {
 	if !strings.Contains(strings.ToUpper(string(out)), "PINEAPPLE") {
 		t.Fatalf("agy did not follow the injected steer")
 	}
+}
+
+// localHookEnv writes a bot env file (the WEBHOOK_URL, WEBHOOK_SECRET, BOT
+// layout SPEC.md gives) pointing at an httptest server, and returns its path.
+// Any hook the run fires that posts through AGY_BOT_HOOK_ENV lands here; the
+// bodies are logged so a smoke run shows what a real hook would have sent.
+func localHookEnv(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		t.Logf("local webhook got %s %s: %s", r.Method, r.URL.Path, body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	env := filepath.Join(testutil.StateDir(t), "smoke.env")
+	content := "WEBHOOK_URL=" + srv.URL + "/hook\nWEBHOOK_SECRET=smoke-test-secret\nBOT=agy-mcp-smoke-test\n"
+	if err := os.WriteFile(env, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

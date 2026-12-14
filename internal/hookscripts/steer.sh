@@ -76,7 +76,14 @@ done
 [ "$#" -gt 0 ] || empty
 
 out=$(jq -cn '[inputs | {userMessage: .message}] | if length > 0 then {injectSteps: .} else {} end' "$@" 2>/dev/null) || out=''
-[ -n "$out" ] || empty
+if [ -z "$out" ]; then
+	# Nothing will be injected, so hand the claims back: a message stays pending
+	# for the next model call rather than being counted delivered and lost.
+	for d in "$@"; do
+		mv -- "$d" "$inbox/${d##*/}" 2>/dev/null || :
+	done
+	empty
+fi
 
 # Best effort: a failed event append must not cost the delivery.
 jq -c --arg conv "$conv" \

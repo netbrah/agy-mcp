@@ -215,7 +215,7 @@ func TestSteerHookRootDeliversUntargetedInOrder(t *testing.T) {
 	j := newSteerJob(t)
 	// Quotes, backslashes, newlines and non-ASCII must round-trip exactly.
 	m1 := "first: \"quoted\" \\ back\nslash"
-	m2 := "second ✓ – ünïcode $(not run) `nor this`"
+	m2 := "second ✓ · ünïcode $(not run) `nor this`"
 	n1 := j.queue(t, 1, "id1", m1, "")
 	nw := j.queue(t, 2, "idw", "for worker a", "worker-a")
 	n2 := j.queue(t, 3, "id2", m2, "")
@@ -349,6 +349,41 @@ func TestSteerHookSkipsCorruptFile(t *testing.T) {
 	}
 	if got := j.pending(t); !slices.Equal(got, []string{bad, noMsg}) {
 		t.Fatalf("pending = %v, want the two unusable files left in place", got)
+	}
+}
+
+// If the final jq that builds injectSteps fails after messages were claimed,
+// nothing is injected, so the claims go back to the inbox: a message is never
+// counted delivered (in claimed/) without having been printed to agy.
+func TestSteerHookReturnsClaimsWhenOutputFails(t *testing.T) {
+	requireJQ(t)
+	realJQ, _ := exec.LookPath("jq")
+	script := writeSteerScript(t)
+	j := newSteerJob(t)
+	name := j.queue(t, 1, "m1", "keep me", "")
+
+	// A jq shim that fails only the -cn call steer.sh uses to build its output.
+	bin := t.TempDir()
+	shim := "#!/bin/sh\n[ \"$1\" = -cn ] && exit 5\nexec " + realJQ + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "jq"), []byte(shim), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", script)
+	cmd.Env = append(slices.DeleteFunc(filteredEnv(), func(kv string) bool { return strings.HasPrefix(kv, "PATH=") }),
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "AGYBOT_JOB_DIR="+j.dir)
+	cmd.Stdin = strings.NewReader(rootPayload)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("steer.sh failed: %v", err)
+	}
+	if h := decodeHookOut(t, out); len(h.InjectSteps) != 0 {
+		t.Fatalf("injected %q, want {}", h.messages())
+	}
+	if got := j.pending(t); !slices.Equal(got, []string{name}) {
+		t.Fatalf("pending = %v, want %s handed back", got, name)
+	}
+	if got := j.claimedL(t); len(got) != 0 {
+		t.Fatalf("claimed = %v, want none", got)
 	}
 }
 

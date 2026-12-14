@@ -35,6 +35,32 @@ func resolveHookEnv(m jobstore.Meta) string {
 	return strings.TrimSpace(m.HookEnv)
 }
 
+// notifyEnv loads the job's hook env file. When the job has no file, a process
+// started with AGY_BOT and no env file on disk (notify.EnvHookFromProcess) uses
+// WEBHOOK_URL, WEBHOOK_SECRET, and BOT from the environment. Ambient webhook
+// variables without that marker are ignored so a test or a human shell that
+// happens to export WEBHOOK_URL does not post.
+func notifyEnv(hookEnvPath string) (notify.Env, bool, error) {
+	if hookEnvPath != "" {
+		env, err := notify.LoadEnv(hookEnvPath)
+		if err != nil {
+			return notify.Env{}, false, err
+		}
+		return env, true, nil
+	}
+	if testing.Testing() && os.Getenv("AGYSUB_TEST_ALLOW_NOTIFY") != "1" {
+		return notify.Env{}, false, nil
+	}
+	if os.Getenv(notify.EnvHookFromProcess) != "1" {
+		return notify.Env{}, false, nil
+	}
+	env := notify.EnvFromProcess()
+	if strings.TrimSpace(env.WebhookURL) == "" {
+		return notify.Env{}, false, nil
+	}
+	return env, true, nil
+}
+
 func resolveHost() string {
 	if h := strings.TrimSpace(os.Getenv(hostEnvVar)); h != "" {
 		return h
@@ -129,17 +155,17 @@ func buildDonePayload(jobDir string, m jobstore.Meta, bot string, res *streamjso
 // change the job outcome.
 func notifyDone(jobDir string, m jobstore.Meta, res *streamjson.Result, exitCode int, errW io.Writer) {
 	hookEnvPath := resolveHookEnv(m)
-	if hookEnvPath == "" {
-		return
-	}
 	notifiedPath := filepath.Join(jobDir, jobstore.NotifiedFile)
 	if _, err := os.Stat(notifiedPath); err == nil {
 		return
 	}
 
-	env, err := notify.LoadEnv(hookEnvPath)
+	env, ok, err := notifyEnv(hookEnvPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(errW, "\nagy-mcp: could not load hook env %q: %v\n", hookEnvPath, err)
+		return
+	}
+	if !ok {
 		return
 	}
 

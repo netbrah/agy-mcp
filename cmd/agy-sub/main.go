@@ -15,6 +15,7 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
+	"github.com/tphakala/agy-mcp/v2/internal/notify"
 	"github.com/tphakala/agy-mcp/v2/internal/supervisor"
 )
 
@@ -63,6 +64,11 @@ func main() {
 	// Keep stdout clean for JSON output (and keep run-job logs on stderr).
 	log.SetOutput(os.Stderr)
 	log.SetPrefix("agy-sub: ")
+
+	if err := notify.ApplyProcessIdentity(); err != nil {
+		fmt.Fprintf(os.Stderr, "agy-sub: %v\n", err)
+		os.Exit(1)
+	}
 
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr, defaultDeps()))
 }

@@ -1,0 +1,45 @@
+{
+  "name": "agy-mcp",
+  "version": "0.1.0",
+  "description": "Run Google Antigravity (agy) as a background subagent from any Grok Bot or Cursor agent. One install; each bot sets AGY_BOT.",
+  "author": {
+    "name": "netbrah"
+  },
+  "homepage": "https://github.com/netbrah/agy-mcp",
+  "repository": "https://github.com/netbrah/agy-mcp",
+  "license": "MIT",
+  "keywords": ["agy", "antigravity", "mcp", "subagent"],
+  "skills": "./skills",
+  "variables": {
+    "type": "object",
+    "properties": {
+      "AGY_BOT": {
+        "type": "string",
+        "title": "Bot name",
+        "description": "Selects ~/.config/agy-bot-hook/${AGY_BOT}.env. The same plugin is installed for every bot; each install sets its own name. A single file name: letters, digits, '.', '_' or '-'."
+      },
+      "WEBHOOK_URL": {
+        "type": "string",
+        "title": "Webhook URL",
+        "description": "Fallback done and progress webhook, used only when the env file named by AGY_BOT is absent. Leave empty when the file holds the URL."
+      },
+      "WEBHOOK_SECRET": {
+        "type": "string",
+        "title": "Webhook signing key",
+        "description": "HMAC-SHA256 key for the X-Hub-Signature-256 header. Fallback when the env file is absent. Never commit a real value."
+      }
+    },
+    "required": ["AGY_BOT"]
+  },
+  "mcpServers": {
+    "agy": {
+      "command": "${CURSOR_PLUGIN_ROOT}/scripts/agy-mcp-plugin",
+      "cwd": "${CURSOR_PLUGIN_ROOT}",
+      "env": {
+        "AGY_BOT": "${AGY_BOT}",
+        "WEBHOOK_URL": "${WEBHOOK_URL}",
+        "WEBHOOK_SECRET": "${WEBHOOK_SECRET}"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "agy": {
+      "type": "stdio",
+      "command": "./scripts/agy-mcp-plugin",
+      "cwd": "${PLUGIN_ROOT}",
+      "env": {
+        "AGY_BOT": "${AGY_BOT}",
+        "WEBHOOK_URL": "${WEBHOOK_URL}",
+        "WEBHOOK_SECRET": "${WEBHOOK_SECRET}"
+      }
+    }
+  }
+}

@@ -1,8 +1,10 @@
 #!/bin/sh
 # Antigravity Stop hook for agy-sub (SPEC.md).
 # Must never block agy: always prints {} on stdout and exits 0.
-# Only posts when AGY_BOT_HOOK_ENV is set by a real job (exported by the
-# supervisor from Meta.HookEnv, or set explicitly for a human run) and readable.
+# Only posts when AGY_BOT_HOOK_ENV names a mode 600 env file, or when
+# AGY_BOT_HOOK_FROM_ENV=1 and WEBHOOK_URL is already in the environment.
+# A file that is not mode 600 is refused on stderr. The hook still prints {}
+# and exits 0 so agy is not blocked.
 
 finish() {
 	printf '{}\n'
@@ -12,7 +14,28 @@ finish() {
 # Drain stdin before any early exit so agy never hits SIGPIPE writing the hook payload.
 payload=$(cat 2>/dev/null || true)
 
-if [ -z "${AGY_BOT_HOOK_ENV:-}" ] || [ ! -f "$AGY_BOT_HOOK_ENV" ] || [ ! -r "$AGY_BOT_HOOK_ENV" ]; then
+hook_source=
+if [ -n "${AGY_BOT_HOOK_ENV:-}" ]; then
+	if [ ! -f "$AGY_BOT_HOOK_ENV" ] || [ ! -r "$AGY_BOT_HOOK_ENV" ]; then
+		finish
+	fi
+	mode=
+	if mode=$(stat -c '%a' "$AGY_BOT_HOOK_ENV" 2>/dev/null); then
+		:
+	elif mode=$(stat -f '%OLp' "$AGY_BOT_HOOK_ENV" 2>/dev/null); then
+		:
+	fi
+	# Drop one leading zero so 0600 and 600 compare the same.
+	case "${mode#0}" in
+	600) hook_source=file ;;
+	*)
+		printf 'agy-sub: %s must be mode 600 (chmod 600); it is %s\n' "$AGY_BOT_HOOK_ENV" "${mode:-unknown}" >&2
+		finish
+		;;
+	esac
+elif [ "${AGY_BOT_HOOK_FROM_ENV:-}" = "1" ] && [ -n "${WEBHOOK_URL:-}" ]; then
+	hook_source=env
+else
 	finish
 fi
 
@@ -30,6 +53,7 @@ umask 077
 # Parse KEY=value lines via jq instead of shell sourcing so unquoted query
 # strings (&), escaped quotes in double-quoted secrets, or special characters
 # match Go's notify.LoadEnv exactly and are never executed as shell syntax.
+if [ "$hook_source" = "file" ]; then
 env_json=$(jq -Rs '
 	def ltrim: sub("^[ \t]+"; "");
 	def rtrim: sub("[ \t]+$"; "");
@@ -92,6 +116,7 @@ env_json=$(jq -Rs '
 WEBHOOK_URL=$(printf '%s' "$env_json" | jq -r '.WEBHOOK_URL // ""' 2>/dev/null || true)
 WEBHOOK_SECRET=$(printf '%s' "$env_json" | jq -r '.WEBHOOK_SECRET // ""' 2>/dev/null || true)
 BOT=$(printf '%s' "$env_json" | jq -r '.BOT // ""' 2>/dev/null || true)
+fi
 
 cr=$(printf '\r')
 post_bg() {

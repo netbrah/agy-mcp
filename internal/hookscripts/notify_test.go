@@ -23,6 +23,8 @@ import (
 
 func TestMain(m *testing.M) {
 	_ = os.Unsetenv("AGY_BOT_HOOK_ENV")
+	_ = os.Unsetenv("AGY_BOT")
+	_ = os.Unsetenv("AGY_BOT_HOOK_FROM_ENV")
 	_ = os.Unsetenv("AGYBOT_JOB_DIR")
 	os.Exit(m.Run())
 }
@@ -469,5 +471,33 @@ func TestNotifyHookDoesNotBlockOnSlowWebhook(t *testing.T) {
 	case <-started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("background webhook request never reached slow server")
+	}
+}
+
+func TestNotifyHookRejectsLooseEnvFile(t *testing.T) {
+	requireHookDeps(t)
+	script := writeNotifyScript(t)
+	envPath := filepath.Join(t.TempDir(), "loose.env")
+	if err := os.WriteFile(envPath, []byte("WEBHOOK_URL=http://127.0.0.1/hook\nWEBHOOK_SECRET=s\nBOT=b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "sh", script)
+	cmd.Stdin = strings.NewReader(`{"conversationId":"c1","rootConversationId":"c1","fullyIdle":true}`)
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + t.TempDir(),
+		"AGY_BOT_HOOK_ENV=" + envPath,
+	}
+	var out, errBuf bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("notify.sh failed: %v", err)
+	}
+	if strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("stdout = %q, want {}", out.String())
+	}
+	if !strings.Contains(errBuf.String(), "mode 600") {
+		t.Fatalf("stderr = %q, want a mode 600 refusal", errBuf.String())
 	}
 }

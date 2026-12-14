@@ -16,6 +16,7 @@ import (
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
 	"github.com/tphakala/agy-mcp/v2/internal/mcptools"
+	"github.com/tphakala/agy-mcp/v2/internal/notify"
 	"github.com/tphakala/agy-mcp/v2/internal/supervisor"
 )
 
@@ -84,6 +85,13 @@ func serve() error {
 	httpAddr := flag.String("http", "", "serve over Streamable HTTP on this address (e.g. 127.0.0.1:8765) instead of stdio; bind localhost only")
 	httpToken := flag.String("http-token", "", "require Authorization: Bearer <token> in HTTP mode; prefer AGY_MCP_HTTP_TOKEN, since a value given here is visible in the process list (overrides AGY_MCP_HTTP_TOKEN; pass an empty value to force unauthenticated)")
 	flag.Parse()
+
+	// Resolve AGY_BOT to ~/.config/agy-bot-hook/<bot>.env before any job starts.
+	// A file that is not mode 600 refuses startup. Webhook URL and key stay in
+	// that file, or in WEBHOOK_URL and WEBHOOK_SECRET when the file is absent.
+	if err := notify.ApplyProcessIdentity(); err != nil {
+		return fmt.Errorf("bot hook: %w", err)
+	}
 
 	cfg, err := config.Resolve()
 	if err != nil {

@@ -181,7 +181,12 @@ func decodeHookOut(t *testing.T, raw []byte) hookOut {
 // reach the owner's real webhook through AGY_BOT_HOOK_ENV.
 func filteredEnv() []string {
 	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, "AGYBOT_JOB_DIR=") || strings.HasPrefix(kv, "AGY_BOT_HOOK_ENV=")
+		return strings.HasPrefix(kv, "AGYBOT_JOB_DIR=") ||
+			strings.HasPrefix(kv, "AGY_BOT_HOOK_ENV=") ||
+			strings.HasPrefix(kv, "AGY_BOT=") ||
+			strings.HasPrefix(kv, "AGY_BOT_HOOK_FROM_ENV=") ||
+			strings.HasPrefix(kv, "WEBHOOK_URL=") ||
+			strings.HasPrefix(kv, "WEBHOOK_SECRET=")
 	})
 }
 

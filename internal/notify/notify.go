@@ -115,7 +115,12 @@ type ProgressPayload struct {
 // LoadEnv reads and parses a shell-style env file containing KEY=value lines,
 // optional single or double quotes, optional leading "export", and # comments.
 // It extracts WEBHOOK_URL, WEBHOOK_SECRET, and BOT and ignores other keys.
+// On POSIX the file must be mode 600; a looser mode is refused before the
+// file is read.
 func LoadEnv(path string) (Env, error) {
+	if err := requireMode600(path); err != nil {
+		return Env{}, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Env{}, fmt.Errorf("notify: read env file %q: %w", path, err)

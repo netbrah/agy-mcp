@@ -22,6 +22,8 @@ import (
 func TestMain(m *testing.M) {
 	// Never inherit real webhook/job env vars from the developer or bot host.
 	_ = os.Unsetenv("AGY_BOT_HOOK_ENV")
+	_ = os.Unsetenv("AGY_BOT")
+	_ = os.Unsetenv("AGY_BOT_HOOK_FROM_ENV")
 	_ = os.Unsetenv("AGYBOT_JOB_DIR")
 	os.Exit(m.Run())
 }

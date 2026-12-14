@@ -278,6 +278,12 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 	// agy needs HOME, PATH and its sign-in credentials from the environment;
 	// agy-mcp's own AGY_MCP_* settings are removed.
 	cmd.Env = config.AgyEnv(os.Environ())
+	// fork (SPEC.md): hooks find the job via AGYBOT_JOB_DIR; the per-job bot env
+	// overrides any server-wide AGY_BOT_HOOK_ENV. Both reach swarm workers' hooks.
+	cmd.Env = append(cmd.Env, "AGYBOT_JOB_DIR="+jobDir)
+	if m.HookEnv != "" {
+		cmd.Env = append(cmd.Env, "AGY_BOT_HOOK_ENV="+m.HookEnv)
+	}
 	cmd.Stdin = devnull
 	cmd.Stderr = errF
 	// agy runs with --output-format stream-json, so stdout is an event stream to

@@ -645,5 +645,9 @@ func NewServer(mgr *manager.Manager, shutdown <-chan struct{}) *mcp.Server {
 		return nil, sessionsOutput{Sessions: sessions}, nil
 	})
 
+	// fork (SPEC.md): subagent-shaped tools.
+	registerSubagentTools(s, mgr)
+	registerSteerTool(s, mgr)
+
 	return s
 }

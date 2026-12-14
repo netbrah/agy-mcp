@@ -98,12 +98,80 @@ func TestDecodeUsageEnvelopeDetectsModelTurn(t *testing.T) {
 
 func TestUsageProbeArgsSpendNoQuota(t *testing.T) {
 	got := usageProbeArgs()
-	want := []string{"--output-format", "json", "-p", "/usage"}
+	want := []string{"usage", "--json"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("usageProbeArgs() = %q, want %q", got, want)
 	}
-	if slices.Contains(got, disableSlashCommandsFlag) {
-		t.Fatal("the usage probe must never carry --disable-slash-commands")
+	if slices.Contains(got, disableSlashCommandsFlag) || slices.Contains(got, promptFlag) {
+		t.Fatalf("the usage probe must use the subcommand without -p or --disable-slash-commands, got %q", got)
+	}
+}
+
+// TestDecodeUsageEnvelopeSubcommandSample decodes a real `agy usage --json`
+// envelope, including buckets without name or reset_time and integer
+// remaining_fraction values.
+func TestDecodeUsageEnvelopeSubcommandSample(t *testing.T) {
+	const sample = `{"conversation_id":"","status":"SUCCESS","response":"...","num_turns":0,"command":{"name":"usage","data":{"description":"...","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Neon, ...","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.74,"reset_time":"2026-12-16T17:11:53Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.98,"reset_time":"2026-12-14T11:45:31Z"}]},{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.46,"reset_time":"2026-12-16T17:50:36Z"},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`
+	groups, err := decodeUsageEnvelope([]byte(sample))
+	if err != nil {
+		t.Fatalf("decodeUsageEnvelope: %v", err)
+	}
+	if len(groups) != 2 {
+		t.Fatalf("len(groups) = %d, want 2: %+v", len(groups), groups)
+	}
+	want := []QuotaGroup{
+		{
+			Name:        "Gemini Models",
+			Description: "Models within this group: Gemini 4 Neon, ...",
+			Buckets: []QuotaBucket{
+				{
+					ID:                "gemini-weekly",
+					Name:              "Weekly Limit Remaining",
+					Window:            "weekly",
+					RemainingFraction: 0.74,
+					ResetTime:         time.Date(2026, 12, 16, 17, 11, 53, 0, time.UTC),
+				},
+				{
+					ID:                "gemini-5h",
+					Window:            "5h",
+					RemainingFraction: 0.98,
+					ResetTime:         time.Date(2026, 12, 14, 11, 45, 31, 0, time.UTC),
+				},
+			},
+		},
+		{
+			Name:        "Claude and GPT models",
+			Description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+			Buckets: []QuotaBucket{
+				{
+					ID:                "3p-weekly",
+					Name:              "Weekly Limit Remaining",
+					Window:            "weekly",
+					RemainingFraction: 0.46,
+					ResetTime:         time.Date(2026, 12, 16, 17, 50, 36, 0, time.UTC),
+				},
+				{
+					ID:                "3p-5h",
+					Window:            "5h",
+					RemainingFraction: 1,
+				},
+			},
+		},
+	}
+	for i := range want {
+		if groups[i].Name != want[i].Name || groups[i].Description != want[i].Description {
+			t.Fatalf("group[%d] header = {%q, %q}, want {%q, %q}", i, groups[i].Name, groups[i].Description, want[i].Name, want[i].Description)
+		}
+		if len(groups[i].Buckets) != len(want[i].Buckets) {
+			t.Fatalf("group[%d] buckets = %+v, want %+v", i, groups[i].Buckets, want[i].Buckets)
+		}
+		for j := range want[i].Buckets {
+			gb, wb := groups[i].Buckets[j], want[i].Buckets[j]
+			if gb.ID != wb.ID || gb.Name != wb.Name || gb.Window != wb.Window ||
+				gb.RemainingFraction != wb.RemainingFraction || !gb.ResetTime.Equal(wb.ResetTime) {
+				t.Errorf("group[%d].bucket[%d] = %+v, want %+v", i, j, gb, wb)
+			}
+		}
 	}
 }
 
@@ -621,7 +689,7 @@ func TestUsageModelTurnOnFailureExitLatches(t *testing.T) {
 	var calls atomic.Int32
 	m, off := quotaTestManager(t, time.Minute, func(context.Context) ([]byte, error) {
 		calls.Add(1)
-		return []byte(`{"conversation_id":"c","status":"ERROR","num_turns":1}`), errors.New("agy /usage: exit status 1")
+		return []byte(`{"conversation_id":"c","status":"ERROR","num_turns":1}`), errors.New("agy usage: exit status 1")
 	})
 	if _, err := m.Usage(t.Context(), time.Minute); !errors.Is(err, errUsageModelTurn) {
 		t.Fatalf("Usage error = %v, want the model-turn latch", err)

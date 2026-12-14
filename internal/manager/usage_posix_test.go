@@ -39,8 +39,8 @@ func TestUsageProbeIncludesStderrOnError(t *testing.T) {
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Exit: 1, Stderr: "agy: not logged in"})
 	m := newManager(t, managerOpts{agyPath: agy})
 	_, err := m.Usage(t.Context(), time.Minute)
-	if err == nil || !strings.HasPrefix(err.Error(), "agy /usage:") || !strings.Contains(err.Error(), "agy: not logged in") {
-		t.Fatalf("error = %v, want one starting with %q carrying the stderr", err, "agy /usage:")
+	if err == nil || !strings.HasPrefix(err.Error(), "agy usage:") || !strings.Contains(err.Error(), "agy: not logged in") {
+		t.Fatalf("error = %v, want one starting with %q carrying the stderr", err, "agy usage:")
 	}
 }
 

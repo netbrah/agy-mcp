@@ -111,7 +111,7 @@ func TestUsageProbeArgsSpendNoQuota(t *testing.T) {
 // envelope, including buckets without name or reset_time and integer
 // remaining_fraction values.
 func TestDecodeUsageEnvelopeSubcommandSample(t *testing.T) {
-	const sample = `{"conversation_id":"","status":"SUCCESS","response":"...","num_turns":0,"command":{"name":"usage","data":{"description":"...","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Neon, ...","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.74,"reset_time":"2026-12-16T17:11:53Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.98,"reset_time":"2026-12-14T11:45:31Z"}]},{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.46,"reset_time":"2026-12-16T17:50:36Z"},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`
+	const sample = `{"conversation_id":"","status":"SUCCESS","response":"...","num_turns":0,"command":{"name":"usage","data":{"description":"...","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Neon, ...","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.74,"reset_time":"2026-12-16T17:11:53Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.98,"reset_time":"2026-12-14T11:45:31Z"}]},{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.46,"reset_time":"2026-12-16T17:50:36Z"},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`
 	groups, err := decodeUsageEnvelope([]byte(sample))
 	if err != nil {
 		t.Fatalf("decodeUsageEnvelope: %v", err)
@@ -145,7 +145,6 @@ func TestDecodeUsageEnvelopeSubcommandSample(t *testing.T) {
 			Buckets: []QuotaBucket{
 				{
 					ID:                "3p-weekly",
-					Name:              "Weekly Limit Remaining",
 					Window:            "weekly",
 					RemainingFraction: 0.46,
 					ResetTime:         time.Date(2026, 12, 16, 17, 50, 36, 0, time.UTC),

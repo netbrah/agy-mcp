@@ -3,6 +3,7 @@
 package manager
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,6 +39,24 @@ func TestValidateHookEnvPOSIX(t *testing.T) {
 		}
 		if err := validateHookEnv(dangling); err == nil {
 			t.Fatal("validateHookEnv(dangling symlink) = nil, want error")
+		}
+	})
+
+	t.Run("symlink to directory", func(t *testing.T) {
+		dirLink := filepath.Join(dir, "dirlink.env")
+		if err := os.Symlink(dir, dirLink); err != nil {
+			t.Fatal(err)
+		}
+		err := validateHookEnv(dirLink)
+		if err == nil || !strings.Contains(err.Error(), "regular file") {
+			t.Fatalf("validateHookEnv(symlink to dir) = %v, want regular file error", err)
+		}
+	})
+
+	t.Run("device file", func(t *testing.T) {
+		err := validateHookEnv("/dev/null")
+		if err == nil || !strings.Contains(err.Error(), "regular file") {
+			t.Fatalf("validateHookEnv(/dev/null) = %v, want regular file error", err)
 		}
 	})
 
@@ -120,9 +139,73 @@ func TestStartJobPersistsCommandAndHookEnv(t *testing.T) {
 	if !slices.Contains(meta.Args, disableMemoryFlag) {
 		t.Errorf("meta.Args missing %s: %q", disableMemoryFlag, meta.Args)
 	}
+	if i := slices.Index(meta.Args, modeFlag); i < 0 || i+1 >= len(meta.Args) || meta.Args[i+1] != "plan" {
+		t.Errorf("meta.Args missing %s plan: %q", modeFlag, meta.Args)
+	}
 	wantPrompt := "/teamwork [skip-interview] build feature"
 	if len(meta.Args) < 2 || meta.Args[len(meta.Args)-2] != promptFlag || meta.Args[len(meta.Args)-1] != wantPrompt {
 		t.Errorf("meta.Args must end with [-p %q], got %q", wantPrompt, meta.Args)
+	}
+}
+
+func TestStartJobIdempotencyWithModeFields(t *testing.T) {
+	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stdout: "done", Sleep: 30 * time.Second})
+	m := newManager(t, managerOpts{
+		agyPath:        agy,
+		supervisorExe:  testutil.WriteFakeSupervisor(t, testutil.FakeSupervisor{AgyPath: agy}),
+		defaultTimeout: time.Minute,
+		maxConcurrency: 4,
+		withCacheFile:  true,
+	})
+
+	envDir := t.TempDir()
+	hookEnvA := filepath.Join(envDir, "a.env")
+	hookEnvB := filepath.Join(envDir, "b.env")
+	for _, p := range []string{hookEnvA, hookEnvB} {
+		if err := os.WriteFile(p, []byte("BOT=alpha\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	base := StartRequest{
+		Prompt:         "split work",
+		Cwd:            t.TempDir(),
+		IdempotencyKey: "mode-idem-1",
+		Command:        CommandSwarm,
+		SkipInterview:  true,
+		HookEnv:        hookEnvA,
+		DisableMemory:  true,
+	}
+	first, err := m.StartJob(base)
+	if err != nil {
+		t.Fatalf("first StartJob: %v", err)
+	}
+	defer killJob(t, m, first.ID)
+
+	replay, err := m.StartJob(base)
+	if err != nil {
+		t.Fatalf("idempotent replay: %v", err)
+	}
+	if replay.ID != first.ID {
+		t.Fatalf("replay job ID = %s, want %s", replay.ID, first.ID)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*StartRequest)
+	}{
+		{"different command", func(r *StartRequest) { r.Command = CommandBoost }},
+		{"different skip_interview", func(r *StartRequest) { r.SkipInterview = false }},
+		{"different hook_env", func(r *StartRequest) { r.HookEnv = hookEnvB }},
+		{"different disable_memory", func(r *StartRequest) { r.DisableMemory = false }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := base
+			tc.mutate(&req)
+			if _, err := m.StartJob(req); err == nil {
+				t.Fatalf("StartJob(%s) with same idempotency_key succeeded, want conflict error", tc.name)
+			}
+		})
 	}
 }
 
@@ -130,11 +213,8 @@ func TestUsageProbeInvokesUsageSubcommand(t *testing.T) {
 	dir := t.TempDir()
 	argsFile := filepath.Join(dir, "args")
 	script := filepath.Join(dir, "agy")
-	const sample = `{"conversation_id":"","status":"SUCCESS","response":"...","num_turns":0,"command":{"name":"usage","data":{"description":"...","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Neon, ...","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.74,"reset_time":"2026-12-16T17:11:53Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.98,"reset_time":"2026-12-14T11:45:31Z"}]},{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.46,"reset_time":"2026-12-16T17:50:36Z"},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`
-	body := "#!/bin/sh\n" +
-		"if [ \"$1\" = \"--version\" ]; then echo 1.9.9; exit 0; fi\n" +
-		"printf '%s\\n' \"$@\" > " + argsFile + "\n" +
-		"printf '%s\\n' '" + sample + "'\n"
+	const sample = `{"conversation_id":"","status":"SUCCESS","response":"...","num_turns":0,"command":{"name":"usage","data":{"description":"...","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Neon, ...","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.74,"reset_time":"2026-12-16T17:11:53Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.98,"reset_time":"2026-12-14T11:45:31Z"}]},{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.46,"reset_time":"2026-12-16T17:50:36Z"},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`
+	body := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.9.9; exit 0; fi\nprintf '%%s\\n' \"$@\" > %q\nprintf '%%s\\n' '%s'\n", argsFile, sample)
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +238,9 @@ func TestUsageProbeInvokesUsageSubcommand(t *testing.T) {
 	}
 	if snap.Groups[0].Buckets[0].ID != "gemini-weekly" || snap.Groups[0].Buckets[0].RemainingFraction != 0.74 {
 		t.Errorf("first bucket = %+v", snap.Groups[0].Buckets[0])
+	}
+	if snap.Groups[1].Buckets[0].ID != "3p-weekly" || snap.Groups[1].Buckets[0].Name != "" || snap.Groups[1].Buckets[0].RemainingFraction != 0.46 {
+		t.Errorf("3p-weekly bucket = %+v", snap.Groups[1].Buckets[0])
 	}
 	if snap.Groups[1].Buckets[1].ID != "3p-5h" || snap.Groups[1].Buckets[1].RemainingFraction != 1 || !snap.Groups[1].Buckets[1].ResetTime.IsZero() {
 		t.Errorf("last bucket = %+v", snap.Groups[1].Buckets[1])

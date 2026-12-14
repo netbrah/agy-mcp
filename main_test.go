@@ -115,6 +115,10 @@ var buildBinary = sync.OnceValues(func() (string, error) {
 })
 
 func TestMain(m *testing.M) {
+	// Ensure root-package tests never inherit the host's real bot hook env or
+	// job dir when spawning the compiled agy-mcp binary.
+	_ = os.Unsetenv("AGY_BOT_HOOK_ENV")
+	_ = os.Unsetenv("AGYBOT_JOB_DIR")
 	code := m.Run()
 	if builtBin != "" {
 		_ = os.Remove(builtBin)

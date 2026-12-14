@@ -119,7 +119,7 @@ func New(c config.Config) *Manager {
 		now:                  time.Now,
 	}
 	m.readUsage = func(ctx context.Context) ([]byte, error) {
-		return m.runJSONProbe(ctx, "/"+usageCommandName, usageProbeArgs(), "", true, usageProbeTimeout, usageProbeKillGrace)
+		return m.runJSONProbe(ctx, usageCommandName, usageProbeArgs(), "", true, usageProbeTimeout, usageProbeKillGrace)
 	}
 	return m
 }
@@ -129,7 +129,7 @@ type StartRequest struct {
 	Prompt           string
 	Model            string   // optional; falls back to cfg.DefaultModel, then reduced by modelID
 	Effort           string   // optional; --effort <low|medium|high|xhigh>, reasoning effort for the session
-	Mode             string   // optional; --mode <accept-edits>, agy's agent execution mode (mcptools refuses plan, issue #219)
+	Mode             string   // optional; --mode <accept-edits|plan>, agy's agent execution mode (plan requires slash commands, so it works when Command != ""; mcptools refuses plan on plain runs, issue #219)
 	Agent            string   // optional; --agent <name>, selects a specific agy agent
 	Sandbox          bool     // optional; --sandbox, runs agy with terminal restrictions
 	Dirs             []string // repeated --add-dir
@@ -668,12 +668,18 @@ func (m *Manager) StartJob(req StartRequest) (Job, error) {
 	if err := validateStartRequest(req); err != nil {
 		return Job{}, err
 	}
+	if err := validateCommand(req.Command); err != nil {
+		return Job{}, err
+	}
 	// Job supervision is implemented on Linux (process groups, /proc) and Windows
 	// (Job Objects, OpenProcess). On other platforms refuse before doing any work, so
 	// the failure is a clear error rather than a half-spawned job. stdio/HTTP serve,
 	// list_models, list_agents, list_sessions, and agy_usage still work everywhere.
 	if !proc.Supported {
 		return Job{}, proc.ErrUnsupported
+	}
+	if err := validateHookEnv(req.HookEnv); err != nil {
+		return Job{}, err
 	}
 	req, err := m.normalizeRequest(req)
 	if err != nil {
@@ -789,6 +795,8 @@ func (m *Manager) StartJob(req StartRequest) (Job, error) {
 		StartedAt:      time.Now().UTC(),
 		BootID:         readBootID(),
 		Timeout:        req.Timeout,
+		Command:        req.Command,
+		HookEnv:        req.HookEnv,
 	}
 	if req.IdempotencyKey != "" {
 		meta.RequestKey = requestKey(req)
@@ -1264,6 +1272,7 @@ const (
 	promptFlag                     = "-p"
 	outputFormatFlag               = "--output-format"
 	disableSlashCommandsFlag       = "--disable-slash-commands"
+	disableMemoryFlag              = "--disable-memory"
 	// streamJSONFormat is the only format agy-mcp drives. It is what makes the
 	// conversation id observable mid-run (the init event carries it) and what
 	// leaves an interrupted run with recoverable text; the single-object `json`
@@ -1307,21 +1316,20 @@ func buildAgyArgs(req StartRequest) []string {
 		dangerouslySkipPermissionsFlag,
 		printTimeoutFlag, req.Timeout.String(),
 		outputFormatFlag, streamJSONFormat,
-		// Keep caller prompts literal. Per agy's changelog, 1.1.9 added slash-command
-		// and skill expansion to print mode together with --disable-slash-commands as
-		// its opt-out, so without this a prompt whose leading token starts with "/"
-		// (a path, a leading-slash sentence, or any caller text that happens to begin
-		// with "/") is reinterpreted as a skill or command. The flag is functional in
-		// headless -p, not merely accepted: the changelog introduces it as the opt-out
-		// for that exact print-mode feature, unlike --effort which was accepted but a
-		// no-op in -p until 1.1.10. Passing it on every run makes prompt semantics mean
-		// what the caller wrote, independent of the installed agy version. Always
-		// available because the agy floor (agyver.Required) is at or above the 1.1.9
-		// that introduced the flag. It also disables --mode plan (MEASURED against agy
-		// 1.1.15, 1.1.27, 1.4.6 and 1.4.8, issues #219 and #221), so plan is refused
-		// at the tool boundary rather than this
-		// flag being dropped for it; see the mode constants in internal/mcptools.
-		disableSlashCommandsFlag,
+	}
+	if req.Command == "" {
+		// Keep plain caller prompts literal. Per agy's changelog, 1.1.9 added
+		// slash-command and skill expansion to print mode together with
+		// --disable-slash-commands as its opt-out, so without this a prompt whose
+		// leading token starts with "/" (a path, a leading-slash sentence, or any
+		// caller text that happens to begin with "/") is reinterpreted as a skill or
+		// command. The flag is functional in headless -p, not merely accepted: the
+		// changelog introduces it as the opt-out for that exact print-mode feature,
+		// unlike --effort which was accepted but a no-op in -p until 1.1.10. Always
+		// available because the agy floor (agyver.Required) is at or above 1.1.9.
+		// Omitted when Command != "" so agy expands the requested slash command
+		// (which also allows --mode plan when Command != ""; SPEC.md).
+		args = append(args, disableSlashCommandsFlag)
 	}
 	if req.Model != "" {
 		args = append(args, modelFlag, req.Model)
@@ -1347,7 +1355,10 @@ func buildAgyArgs(req StartRequest) []string {
 	if req.JSONSchema != "" {
 		args = append(args, jsonSchemaFlag, req.JSONSchema)
 	}
-	args = append(args, promptFlag, req.Prompt)
+	if req.DisableMemory {
+		args = append(args, disableMemoryFlag)
+	}
+	args = append(args, promptFlag, effectivePrompt(req))
 	return args
 }
 

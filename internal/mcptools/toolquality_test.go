@@ -36,6 +36,11 @@ var wantAnnotations = map[string]mcp.ToolAnnotations{
 	toolListModels:   {ReadOnlyHint: true, OpenWorldHint: new(true)},
 	toolListAgents:   {ReadOnlyHint: true, OpenWorldHint: new(true)},
 	toolAgyUsage:     {ReadOnlyHint: true, OpenWorldHint: new(true)},
+	// fork (SPEC.md) subagent-shaped tools.
+	"agy_start": {DestructiveHint: new(true), OpenWorldHint: new(true)},
+	"agy_check": {ReadOnlyHint: true, OpenWorldHint: new(false)},
+	"agy_stop":  {DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
+	"agy_list":  {ReadOnlyHint: true, OpenWorldHint: new(true)},
 }
 
 // eqBoolPtr compares two optional hints. Nil is distinct from false: the MCP
@@ -122,6 +127,11 @@ var wantSiblings = map[string][]string{
 	toolListAgents:   {toolAgyRun, toolAgyRunSync},
 	toolListSessions: {toolAgyRun, toolAgyRunSync},
 	toolAgyUsage:     {toolAgyRun, toolAgyRunSync},
+	// fork tools: agy_start routes to agy_check for stalls; the others stand alone.
+	"agy_start": {"agy_check"},
+	"agy_check": {},
+	"agy_stop":  {},
+	"agy_list":  {},
 }
 
 // mentions reports whether desc names tool as a whole word. A plain substring

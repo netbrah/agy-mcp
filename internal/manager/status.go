@@ -351,8 +351,13 @@ func (m *Manager) statusFromExitCode(dir string, meta jobstore.Meta, st Status, 
 		// 127 is written both when the supervisor could not exec agy and when agy
 		// itself exits 127, so name both causes rather than asserting one, and keep
 		// any stderr (a true spawn failure has none; a genuine agy 127 does).
+		//
+		// A missing cwd makes the exec fail the same way and is the likelier fault
+		// when the binary was resolved at start, so stat meta.Cwd before blaming the
+		// agy path. The reason stays spawn_failed (the set is closed); the message
+		// names the directory.
 		st.State = StateFailed
-		st.Error = spawnFailMessage(dir)
+		st.Error = spawnFailMessage(dir, meta.Cwd)
 		st.FailureReason = ReasonSpawnFailed
 	default:
 		st.State = StateFailed
@@ -1720,12 +1725,16 @@ func errorSummary(dir string, code int) (msg, classifyMsg string) {
 	return prefix + shown, prefix + raw
 }
 
-// spawnFailMessage explains a 127 exit. The supervisor writes 127 both when it
+// spawnFailMessage explains a 127 exit; cwd is the job's recorded working
+// directory, checked first (see cwdProblem). The supervisor writes 127 both when it
 // could not exec agy (the intended meaning) and when agy itself exits 127, so it
 // names both causes and appends the stderr tail, with sign-in OAuth URL lines
 // omitted and AGY_ERROR lines reduced as errorSummary does, instead of masking it.
-func spawnFailMessage(dir string) string {
+func spawnFailMessage(dir, cwd string) string {
 	msg := "agy exited 127: the supervisor could not exec the agy binary (check the configured agy path), or agy itself exited 127"
+	if p := cwdProblem(cwd); p != "" {
+		msg = "agy exited 127: the supervisor could not start agy because the job's " + p + " (the agy path is not the problem; start the job in an existing directory)"
+	}
 	shown, _, err := readStderrCopy(dir)
 	switch {
 	case err != nil:

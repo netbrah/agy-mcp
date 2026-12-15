@@ -42,7 +42,7 @@ An authoritative result stays non-partial even if the process is then cancelled 
 |---|---|
 | `quota_exhausted` | agy hit a provider quota, rate-limit or AI credits wall. Transient unless agy reports it with `retryable` false: wait for the reset, then retry. |
 | `timeout` | The run outlived its timeout: agy-mcp killed it, or agy's own `--print-timeout` expired mid-turn and agy returned only what it had, possibly nothing. |
-| `spawn_failed` | The agy binary could not be started, or agy itself exited 127, which shares the same exit sentinel. |
+| `spawn_failed` | The agy binary could not be started, or agy itself exited 127, which shares the same exit sentinel. When the job's working directory is missing or not a directory, the error names it (`cwd does not exist: <path>`) instead of suggesting the agy path. |
 | `agy_error` | agy itself reported an error, exited non-zero, refused a tool action under its permission policy, or returned an indeterminate result. |
 | `interrupted` | The job process vanished without writing a result. |
 | `background_aborted` | agy ended the run itself and its output shows it went idle with outstanding background shell tasks and killed them, so the response is only progress narration. Re-run with any verification [in the foreground](runs.md#run-verification-in-the-foreground). |

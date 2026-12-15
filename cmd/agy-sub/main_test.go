@@ -630,3 +630,30 @@ func TestResolveSubConfigPinsSupervisorExe(t *testing.T) {
 		t.Errorf("SupervisorExe = %q, want %q", cfg.SupervisorExe, wantExe)
 	}
 }
+
+// TestStartRejectsMissingCwd: agy-sub start with a cwd that does not
+// exist fails before spawning, with an error naming the path (agy-sub has no --add-dir flag; dirs reach the
+// manager only through agy_run). The configured agy
+// path is a binary that does not exist, so reaching a spawn would fail
+// differently; no model runs.
+func TestStartRejectsMissingCwd(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "no-such-dir")
+	cfg := config.Config{StateDir: testutil.StateDir(t), AgyPath: filepath.Join(t.TempDir(), "agy-never-run")}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"cwd", []string{"start", "--cwd", missing, "hi"}, "cwd does not exist: " + missing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, tc.args, "", testDeps(cfg, nil))
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1 (stdout=%q stderr=%q)", code, stdout, stderr)
+			}
+			if msg := decodeErrorJSON(t, stdout); !strings.Contains(msg, tc.want) {
+				t.Errorf("error = %q, want it to contain %q", msg, tc.want)
+			}
+		})
+	}
+}

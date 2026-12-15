@@ -722,7 +722,7 @@ func TestErrorSummaryOmitsSignInURL(t *testing.T) {
 		if err := os.WriteFile(jobstore.ErrPath(dir), []byte(signInURLStderr), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		got := spawnFailMessage(dir)
+		got := spawnFailMessage(dir, "")
 		assertNoSignInURLLeak(t, got)
 		if !strings.Contains(got, signInURLStderrRedacted) {
 			t.Errorf("spawnFailMessage = %q, want redacted stderr %q", got, signInURLStderrRedacted)

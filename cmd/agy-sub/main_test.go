@@ -172,6 +172,7 @@ func TestParseStartArgs(t *testing.T) {
 			{args: []string{"--mode", "plain", "p"}, wantMode: "plain", wantCommand: "", wantSkipInter: false},
 			{args: []string{"--mode", "boost", "p"}, wantMode: "boost", wantCommand: "boost", wantSkipInter: false},
 			{args: []string{"--mode", "swarm", "p"}, wantMode: "swarm", wantCommand: "swarm", wantSkipInter: false},
+			{args: []string{"--mode", "goal", "p"}, wantMode: "goal", wantCommand: "goal", wantSkipInter: false},
 			{args: []string{"--mode", "workflow", "p"}, wantMode: "workflow", wantCommand: "run-workflow", wantSkipInter: false},
 			{args: []string{"--mode", "teamwork", "p"}, wantMode: "teamwork", wantCommand: "teamwork", wantSkipInter: true},
 			{args: []string{"--mode", "teamwork", "--skip-interview=false", "p"}, wantMode: "teamwork", wantCommand: "teamwork", wantSkipInter: false},

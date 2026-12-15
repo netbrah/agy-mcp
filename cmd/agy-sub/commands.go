@@ -34,6 +34,7 @@ const (
 	modeBoost    = "boost"
 	modeSwarm    = "swarm"
 	modeTeamwork = "teamwork"
+	modeGoal     = "goal"
 	modeWorkflow = "workflow"
 
 	cmdRunWorkflow = "run-workflow"
@@ -59,12 +60,12 @@ func modeToCommand(mode string) (string, error) {
 	switch mode {
 	case "", modePlain:
 		return "", nil
-	case modeBoost, modeSwarm, modeTeamwork:
+	case modeBoost, modeSwarm, modeTeamwork, modeGoal:
 		return mode, nil
 	case modeWorkflow:
 		return cmdRunWorkflow, nil
 	default:
-		return "", fmt.Errorf("invalid mode %q: want plain, boost, swarm, teamwork, or workflow", mode)
+		return "", fmt.Errorf("invalid mode %q: want plain, boost, swarm, teamwork, goal, or workflow", mode)
 	}
 }
 
@@ -149,7 +150,7 @@ type parsedStart struct {
 func parseStartArgs(args []string, stdin io.Reader, getenv func(string) string) (parsedStart, error) {
 	fs := newFlagSet("start")
 	hostFlag := fs.String("host", hostBot, "target host (bot|mac|remote)")
-	modeFlag := fs.String("mode", modePlain, "run mode (plain|boost|swarm|teamwork|workflow)")
+	modeFlag := fs.String("mode", modePlain, "run mode (plain|boost|swarm|teamwork|goal|workflow)")
 	cwdFlag := fs.String("cwd", "", "working directory")
 	modelFlag := fs.String("model", "", "agy model id")
 	effortFlag := fs.String("effort", "", "reasoning effort (low|medium|high|xhigh)")

@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestValidateCommand(t *testing.T) {
-	for _, valid := range []string{"", CommandSwarm, CommandBoost, CommandTeamwork, CommandRunWorkflow} {
+	for _, valid := range []string{"", CommandSwarm, CommandBoost, CommandTeamwork, CommandGoal, CommandRunWorkflow} {
 		if err := validateCommand(valid); err != nil {
 			t.Errorf("validateCommand(%q) = %v, want nil", valid, err)
 		}
@@ -93,6 +93,11 @@ func TestEffectivePrompt(t *testing.T) {
 			want: "/teamwork [skip-interview] build milestone",
 		},
 		{
+			name: "goal",
+			req:  StartRequest{Command: CommandGoal, Prompt: "fix every failing test; go test ./... exits 0"},
+			want: "/goal fix every failing test; go test ./... exits 0",
+		},
+		{
 			name: "run-workflow",
 			req:  StartRequest{Command: CommandRunWorkflow, Prompt: "run steps"},
 			want: "/run-workflow run steps",
@@ -142,7 +147,7 @@ func TestBuildAgyArgsModes(t *testing.T) {
 		}
 	})
 
-	for _, cmd := range []string{CommandSwarm, CommandBoost, CommandTeamwork, CommandRunWorkflow} {
+	for _, cmd := range []string{CommandSwarm, CommandBoost, CommandTeamwork, CommandGoal, CommandRunWorkflow} {
 		for _, skip := range []bool{false, true} {
 			name := cmd
 			wantPrompt := "/" + cmd + " do the task"

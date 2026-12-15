@@ -52,7 +52,7 @@ Starts an `agy` job in the background under a detached supervisor and prints JSO
 | Flag | Default | Meaning |
 |---|---|---|
 | `--host` | `bot` | Target host label: `bot`, `mac`, or `remote` (`remote` returns `not implemented` in v1). |
-| `--mode` | `plain` | Execution mode: `plain`, `boost`, `swarm`, `teamwork`, or `workflow` (maps to `/run-workflow`). |
+| `--mode` | `plain` | Execution mode: `plain`, `boost`, `swarm`, `teamwork`, `goal`, or `workflow` (maps to `/run-workflow`). |
 | `--cwd` | current dir | Absolute working directory for the `agy` run. It must be an existing directory; otherwise `start` fails with `cwd does not exist: <path>` and no job is created. |
 | `--model` | server/agy default | Model id from `agy-sub list models`. |
 | `--effort` | (none) | Reasoning effort: `low`, `medium`, `high`, or `xhigh` (`xhigh` only on models that offer it, such as Neon and Hydrogen). |
@@ -73,6 +73,7 @@ Mode selection guidelines:
 - `boost`: hard rather than broad work (root-cause debugging, race conditions, algorithmic optimization, tightly coupled refactors; paid plans).
 - `swarm`: broad work that divides cleanly across separate files, packages, test suites, or questions, using named workers and a verifier on a shared board. Uses quota much faster than a single conversation.
 - `teamwork`: long-horizon, multi-milestone projects spanning hours or days. Defaults to `--skip-interview=true` because headless runs cannot answer an interactive interview.
+- `goal`: sends `/goal <prompt>`. agy keeps working, verifying and fixing until it is confident every deliverable is done; there is no iteration cap and no interview, so leave `--skip-interview` off. Write explicit, checkable completion criteria in the prompt (tests pass, build exits 0). Only one goal is active per conversation. The docs list no plan or tier restriction (D/commands/goal.md).
 - `workflow`: runs `/run-workflow` for many independent pieces or staged steps driven by a short Python script (`parallel()` cancels remaining work on first failure).
 
 ### `check`

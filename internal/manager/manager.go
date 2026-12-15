@@ -144,7 +144,7 @@ type StartRequest struct {
 	Timeout          time.Duration
 
 	// fork (SPEC.md)
-	Command       string // "" (plain) | swarm | boost | teamwork | run-workflow; enables slash commands for this run
+	Command       string // "" (plain) | swarm | boost | teamwork | goal | run-workflow; enables slash commands for this run
 	SkipInterview bool   // prefix the prompt with [skip-interview] (teamwork)
 	HookEnv       string // per-job bot env file; exported to agy as AGY_BOT_HOOK_ENV
 	DisableMemory bool   // pass agy's hidden --disable-memory

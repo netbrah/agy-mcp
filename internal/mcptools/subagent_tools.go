@@ -31,7 +31,7 @@ const (
 
 // Verbatim tool descriptions from SPEC.md (lines 34, 35, 37, 38).
 const (
-	descAgyStart = "Start an Antigravity (agy) agent in the background and return its job_id at once. The bot that owns hook_env is woken when the job finishes (a done or failed webhook), so do not poll; use agy_check only to diagnose a stall. host: bot (default; this machine) | mac (refused here: run agy-sub start through the Mac shell) | remote (not implemented yet). mode: plain (default; prompt sent literally) | boost (hard rather than broad: root-cause debugging, race conditions, algorithms, tightly coupled refactors; paid plans) | swarm (broad work that splits cleanly across files, packages, test suites or questions; named workers and a verifier on a shared board; uses quota much faster than one conversation) | teamwork (hours-to-days, multi-milestone projects; starts with [skip-interview] because nobody can answer the interview headless) | workflow (many independent pieces or staged steps driven by a short Python script; parallel() cancels the rest when one item fails). prompt: the whole task; the agent cannot see your conversation. cwd: absolute directory. model: an id from agy_list kind=models. effort: low|medium|high|xhigh (xhigh only on Neon and Hydrogen). resume: a job_id or conversation_id to continue with its context kept. hook_env: the bot's env file; defaults to the server's AGY_BOT_HOOK_ENV. priority, json_schema, timeout, agent, sandbox, isolated: as in agy_run."
+	descAgyStart = "Start an Antigravity (agy) agent in the background and return its job_id at once. The bot that owns hook_env is woken when the job finishes (a done or failed webhook), so do not poll; use agy_check only to diagnose a stall. host: bot (default; this machine) | mac (refused here: run agy-sub start through the Mac shell) | remote (not implemented yet). mode: plain (default; prompt sent literally) | boost (hard rather than broad: root-cause debugging, race conditions, algorithms, tightly coupled refactors; paid plans) | swarm (broad work that splits cleanly across files, packages, test suites or questions; named workers and a verifier on a shared board; uses quota much faster than one conversation) | teamwork (hours-to-days, multi-milestone projects; starts with [skip-interview] because nobody can answer the interview headless) | goal (long-running objective; agy keeps working until it has verified every deliverable, so state explicit, checkable completion criteria; no iteration cap; no skip_interview needed) | workflow (many independent pieces or staged steps driven by a short Python script; parallel() cancels the rest when one item fails). prompt: the whole task; the agent cannot see your conversation. cwd: absolute directory. model: an id from agy_list kind=models. effort: low|medium|high|xhigh (xhigh only on Neon and Hydrogen). resume: a job_id or conversation_id to continue with its context kept. hook_env: the bot's env file; defaults to the server's AGY_BOT_HOOK_ENV. priority, json_schema, timeout, agent, sandbox, isolated: as in agy_run."
 	descAgyCheck = "Status of one job: state (running|done|failed|cancelled), host, mode, conversation_id, elapsed, the last 10 progress events (tool steps, worker stops, steers), pending steer count, and the result once done. For diagnosing stalls; completion wakes you without it."
 	descAgyStop  = "Stop one job (job_id) or every running job (all=true). Kills the agy process tree; partial output stays readable in agy_check."
 	descAgyList  = "kind=jobs (newest first, running first) | models (ids with effort variants and quota pool) | agents (for cwd) | sessions (resumable conversations)."
@@ -46,6 +46,7 @@ const (
 	subagentModeBoost    = "boost"
 	subagentModeSwarm    = "swarm"
 	subagentModeTeamwork = "teamwork"
+	subagentModeGoal     = "goal"
 	subagentModeWorkflow = "workflow"
 
 	commandRunWorkflow = "run-workflow"
@@ -71,7 +72,7 @@ const (
 type startInput struct {
 	Prompt        string `json:"prompt" jsonschema:"the complete task for the subagent; the agent cannot see this conversation, so include all required context and expected output"`
 	Host          string `json:"host,omitempty" jsonschema:"execution host: bot (default, this machine), mac (refused here; run agy-sub start through the Mac shell), or remote (not implemented)"`
-	Mode          string `json:"mode,omitempty" jsonschema:"agent execution mode: plain (default), boost, swarm, teamwork, or workflow"`
+	Mode          string `json:"mode,omitempty" jsonschema:"agent execution mode: plain (default), boost, swarm, teamwork, goal, or workflow"`
 	SkipInterview *bool  `json:"skip_interview,omitempty" jsonschema:"prefix the prompt with [skip-interview] for slash-command modes; defaults to true when mode is teamwork and false otherwise"`
 	Cwd           string `json:"cwd,omitempty" jsonschema:"absolute path of the directory the agent runs in; defaults to the server's working directory; refused with isolated"`
 	Model         string `json:"model,omitempty" jsonschema:"agy model id from agy_list kind=models; omit to use the server or agy default"`
@@ -92,7 +93,7 @@ type startOutput struct {
 	ConversationID string              `json:"conversation_id,omitempty" jsonschema:"conversation id for this run; may be empty briefly if agy had not named the conversation before the short wait expired"`
 	State          string              `json:"state" jsonschema:"job state right after starting (running)"`
 	Host           string              `json:"host" jsonschema:"host where the job is running (bot)"`
-	Mode           string              `json:"mode" jsonschema:"effective mode for this job: plain, boost, swarm, teamwork or workflow"`
+	Mode           string              `json:"mode" jsonschema:"effective mode for this job: plain, boost, swarm, teamwork, goal or workflow"`
 	Quota          *quotaSummaryOutput `json:"quota,omitempty" jsonschema:"agy quota per group as the server last read it (see agy_usage); absent when no recent reading exists"`
 }
 
@@ -103,7 +104,7 @@ type checkInput struct {
 type checkOutput struct {
 	JobID string `json:"job_id" jsonschema:"job id that was checked"`
 	Host  string `json:"host" jsonschema:"host where the job ran (bot)"`
-	Mode  string `json:"mode" jsonschema:"mode the job ran in: plain, boost, swarm, teamwork or workflow"`
+	Mode  string `json:"mode" jsonschema:"mode the job ran in: plain, boost, swarm, teamwork, goal or workflow"`
 	statusOutput
 	Events        []any `json:"events" jsonschema:"up to the last 10 non-empty progress events from events.ndjson; empty array when none exist"`
 	PendingSteers int   `json:"pending_steers" jsonschema:"number of pending steer message JSON files currently queued in the job's inbox"`
@@ -135,7 +136,7 @@ type listJobItem struct {
 	JobID          string `json:"job_id" jsonschema:"job identifier"`
 	State          string `json:"state" jsonschema:"current state: running, done, failed or cancelled"`
 	Host           string `json:"host" jsonschema:"host where the job ran (bot)"`
-	Mode           string `json:"mode" jsonschema:"mode the job ran in: plain, boost, swarm, teamwork or workflow"`
+	Mode           string `json:"mode" jsonschema:"mode the job ran in: plain, boost, swarm, teamwork, goal or workflow"`
 	Model          string `json:"model,omitempty" jsonschema:"resolved model id for this job, if pinned"`
 	Cwd            string `json:"cwd,omitempty" jsonschema:"working directory the job ran in"`
 	ConversationID string `json:"conversation_id,omitempty" jsonschema:"conversation id for this job, if known"`
@@ -330,11 +331,13 @@ func parseSubagentMode(raw string) (mode, command string, err error) {
 		return subagentModeSwarm, subagentModeSwarm, nil
 	case subagentModeTeamwork:
 		return subagentModeTeamwork, subagentModeTeamwork, nil
+	case subagentModeGoal:
+		return subagentModeGoal, subagentModeGoal, nil
 	case subagentModeWorkflow:
 		return subagentModeWorkflow, commandRunWorkflow, nil
 	default:
-		return "", "", fmt.Errorf("invalid mode %q: want %s, %s, %s, %s or %s",
-			raw, subagentModePlain, subagentModeBoost, subagentModeSwarm, subagentModeTeamwork, subagentModeWorkflow)
+		return "", "", fmt.Errorf("invalid mode %q: want %s, %s, %s, %s, %s or %s",
+			raw, subagentModePlain, subagentModeBoost, subagentModeSwarm, subagentModeTeamwork, subagentModeGoal, subagentModeWorkflow)
 	}
 }
 

@@ -11,6 +11,10 @@ import (
 // --disable-slash-commands. Any non-empty value enables agy's slash-command
 // expansion and prefixes the prompt with "/<command> ".
 //
+// goal sends "/goal <prompt>": agy keeps working until it has verified the
+// objective complete (D/commands/goal.md); it needs no interview, so SkipInterview
+// stays false by default.
+//
 // For teamwork, callers default SkipInterview to true (the tool layer sets it
 // because headless runs cannot answer interactive interview questions); the
 // manager simply honours StartRequest.SkipInterview as supplied.
@@ -18,6 +22,7 @@ const (
 	CommandSwarm       = "swarm"
 	CommandBoost       = "boost"
 	CommandTeamwork    = "teamwork"
+	CommandGoal        = "goal"
 	CommandRunWorkflow = "run-workflow"
 
 	// skipInterviewParam is the Request Parameter agy defines for slash-command
@@ -29,11 +34,11 @@ const (
 // agy slash commands.
 func validateCommand(cmd string) error {
 	switch cmd {
-	case "", CommandSwarm, CommandBoost, CommandTeamwork, CommandRunWorkflow:
+	case "", CommandSwarm, CommandBoost, CommandTeamwork, CommandGoal, CommandRunWorkflow:
 		return nil
 	default:
-		return fmt.Errorf("unsupported command %q: must be empty or one of %s, %s, %s, %s",
-			cmd, CommandSwarm, CommandBoost, CommandTeamwork, CommandRunWorkflow)
+		return fmt.Errorf("unsupported command %q: must be empty or one of %s, %s, %s, %s, %s",
+			cmd, CommandSwarm, CommandBoost, CommandTeamwork, CommandGoal, CommandRunWorkflow)
 	}
 }
 
@@ -42,6 +47,10 @@ func validateCommand(cmd string) error {
 // Plain runs (Command == "") send req.Prompt unchanged. Slash-command runs
 // (Command != "") prefix the prompt with "/<command> ", inserting
 // "[skip-interview] " after the command when req.SkipInterview is true.
+// goal sends "/goal <prompt>": agy keeps working until it has verified the
+// objective complete (D/commands/goal.md); it needs no interview, so SkipInterview
+// stays false by default.
+//
 // For teamwork, callers default SkipInterview to true (the tool layer sets it);
 // the manager honours the field as supplied without overriding it.
 func effectivePrompt(req StartRequest) string {

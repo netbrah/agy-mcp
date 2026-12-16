@@ -137,7 +137,9 @@ func Install(opts InstallOptions) (*InstallResult, error) {
 		return nil, fmt.Errorf("create hooks directory %s: %w", hooksDir, err)
 	}
 
-	if existed {
+	// Back up hooks.json only when the merge changes it, so re-running
+	// install-hooks on an already installed machine leaves no new files.
+	if existed && !bytes.Equal(bytes.TrimSpace(existingBytes), bytes.TrimSpace(mergedBytes)) {
 		backupPath := fmt.Sprintf("%s.bak-%s", hooksFile, time.Now().UTC().Format("20060102-150405.000000000"))
 		if err := writeFileAtomic(backupPath, existingBytes, 0o600); err != nil {
 			return nil, fmt.Errorf("write hooks backup %s: %w", backupPath, err)

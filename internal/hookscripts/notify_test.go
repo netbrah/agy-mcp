@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -127,7 +126,7 @@ func TestNotifyHookNoEnvOrUnreadableExitsQuietly(t *testing.T) {
 		[]string{"AGY_BOT_HOOK_ENV=" + envPath})
 }
 
-func TestNotifyHookJobModeEventsAndRateLimit(t *testing.T) {
+func TestNotifyHookJobModeLogsEventsWithoutPosting(t *testing.T) {
 	requireHookDeps(t)
 	script := writeNotifyScript(t)
 
@@ -161,27 +160,11 @@ func TestNotifyHookJobModeEventsAndRateLimit(t *testing.T) {
 		"AGYBOT_JOB_DIR=" + jobDir,
 	}
 
-	// 1. Worker stop (conversationId != rootConversationId): writes event and posts progress.
+	// 1. Worker stop (conversationId != rootConversationId): writes event, posts nothing.
 	runNotifyHook(t, script, `{"conversationId":"worker-1","rootConversationId":"root-1","terminationReason":"DONE","fullyIdle":true}`, hookEnv)
-	req1 := waitWebhook(t, received)
-	if req1.ContentType != "application/json" {
-		t.Fatalf("Content-Type = %q, want application/json", req1.ContentType)
-	}
-	if wantSig := notify.Sign(req1.Body, secret); req1.Signature != wantSig {
-		t.Fatalf("%s = %q, want %q", notify.SignatureHeader, req1.Signature, wantSig)
-	}
-	var prog1 notify.ProgressPayload
-	if err := json.Unmarshal(req1.Body, &prog1); err != nil {
-		t.Fatalf("unmarshal progress1: %v", err)
-	}
-	if prog1.Source != notify.Source || prog1.Event != notify.EventProgress || prog1.Bot != "grok-hook" ||
-		prog1.JobID != "job-hook-1" || prog1.ConversationID != "worker-1" || prog1.Kind != notify.KindWorkerStop ||
-		prog1.Summary == "" {
-		t.Fatalf("unexpected progress1 payload: %+v", prog1)
-	}
+	assertNoWebhook(t, received, 250*time.Millisecond)
 
-	// 2. TERMINAL_CUSTOM_HOOK on root within 60s: still classified as worker_stop and logged,
-	//    but webhook post is rate-limited by .last_progress.
+	// 2. TERMINAL_CUSTOM_HOOK on root: classified as worker_stop and logged, not posted.
 	runNotifyHook(t, script, `{"conversationId":"root-1","rootConversationId":"root-1","terminationReason":"TERMINAL_CUSTOM_HOOK","fullyIdle":true}`, hookEnv)
 	assertNoWebhook(t, received, 250*time.Millisecond)
 
@@ -192,33 +175,20 @@ func TestNotifyHookJobModeEventsAndRateLimit(t *testing.T) {
 	runNotifyHook(t, script, `{"conversationId":"root-1","rootConversationId":"","terminationReason":"DONE","fullyIdle":true}`, hookEnv)
 	assertNoWebhook(t, received, 250*time.Millisecond)
 
-	// 4. Expire .last_progress past 60s and send root stop with fullyIdle == false -> leader_paused.
-	oldTS := strconv.FormatInt(time.Now().Unix()-120, 10) + "\n"
-	if err := os.WriteFile(filepath.Join(jobDir, ".last_progress"), []byte(oldTS), 0o600); err != nil {
-		t.Fatalf("backdate .last_progress: %v", err)
-	}
-	runNotifyHook(t, script, `{"conversationId":"root-1","rootConversationId":"root-1","terminationReason":"WAITING_USER","fullyIdle":false}`, hookEnv)
-	req2 := waitWebhook(t, received)
-	if wantSig := notify.Sign(req2.Body, secret); req2.Signature != wantSig {
-		t.Fatalf("progress2 sig = %q, want %q", req2.Signature, wantSig)
-	}
-	var prog2 notify.ProgressPayload
-	if err := json.Unmarshal(req2.Body, &prog2); err != nil {
-		t.Fatalf("unmarshal progress2: %v", err)
-	}
-	if prog2.Kind != notify.KindLeaderPaused || prog2.ConversationID != "root-1" {
-		t.Fatalf("unexpected progress2 payload: %+v", prog2)
-	}
+	// 4. Root stop with fullyIdle == false -> leader_paused: logged, never posted.
+	runNotifyHook(t, script, `{"conversationId":"root-1","rootConversationId":"root-1","terminationReason":"NO_TOOL_CALL","fullyIdle":false}`, hookEnv)
+	assertNoWebhook(t, received, 500*time.Millisecond)
 
-	// Verify events.ndjson and .last_progress were created owner-only (0600).
-	for _, name := range []string{jobstore.EventsFile, ".last_progress"} {
-		fi, err := os.Stat(filepath.Join(jobDir, name))
-		if err != nil {
-			t.Fatalf("stat %s: %v", name, err)
-		}
-		if perm := fi.Mode().Perm(); perm != 0o600 {
-			t.Fatalf("%s perm = %o, want 600", name, perm)
-		}
+	// Verify events.ndjson was created owner-only (0600), and .last_progress is gone.
+	fi, err := os.Stat(filepath.Join(jobDir, jobstore.EventsFile))
+	if err != nil {
+		t.Fatalf("stat %s: %v", jobstore.EventsFile, err)
+	}
+	if perm := fi.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("%s perm = %o, want 600", jobstore.EventsFile, perm)
+	}
+	if _, err := os.Stat(filepath.Join(jobDir, ".last_progress")); !os.IsNotExist(err) {
+		t.Fatalf(".last_progress should no longer be written (stat err = %v)", err)
 	}
 
 	// Verify events.ndjson has exactly 3 lines (worker_stop, worker_stop, leader_paused)

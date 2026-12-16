@@ -209,7 +209,7 @@ Keep permissions at `0600`. `agy-mcp` and `agy-sub` refuse to start, and `notify
 - The bot invokes `agy-sub` directly through the Grok desktop app's machine-targeted shell, not over SSH.
 - `agy-sub start` spawns its own detached `agy-sub run-job <jobDir>` supervisor on the Mac and writes job state to the Mac's local state directory.
 - When `agy` finishes (or fails), the Mac's supervisor posts the signed `done` or `failed` payload (`X-Hub-Signature-256: sha256=<hex hmac-sha256(secret, body)>`) straight to `WEBHOOK_URL` from the Mac.
-- During a run, the Mac's `notify.sh` appends `Stop` progress events to `events.ndjson` and posts rate-limited progress updates straight to `WEBHOOK_URL`, while `steer.sh` claims messages written by `agy-sub steer` on the Mac.
+- During a run, the Mac's `notify.sh` appends `Stop` progress events to `events.ndjson` for `check` and posts nothing to `WEBHOOK_URL`; the only wake is the supervisor's `done`/`failed` post, while `steer.sh` claims messages written by `agy-sub steer` on the Mac.
 
 ## Examples
 

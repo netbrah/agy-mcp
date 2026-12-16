@@ -17,7 +17,7 @@ A SubagentJob is the record `agy_start` returns, `agy_check` reads, and `agy_lis
 - `job_id`: handle. Pass it to `agy_check`, `agy_steer`, `agy_stop`, and `agy_start` `resume`.
 - `state`: `running`, `done`, `failed`, or `cancelled`. `agy_start` returns `running`.
 - `host`: `bot` for a job this server started. `mac` is refused by the MCP tools (use `agy-sub` on the Mac). `remote` is not implemented.
-- `mode`: `plain`, `boost`, `swarm`, `teamwork`, or `workflow`.
+- `mode`: `plain`, `boost`, `swarm`, `teamwork`, `goal`, or `workflow`.
 - `conversation_id`: present once agy has named the conversation. Pass it as `agy_start` `resume`, or as `agy_steer` `target` for one swarm worker.
 - `model`: on `agy_check` and `agy_list` when the server pinned a model.
 - `cwd`: on `agy_list` only.
@@ -59,4 +59,5 @@ The plugin variable `AGY_BOT` selects `~/.config/agy-bot-hook/${AGY_BOT}.env` fo
 - `boost`: hard rather than broad. Root-cause debugging, race conditions, algorithms, tightly coupled refactors.
 - `swarm`: broad work that splits across files, packages, test suites, or questions. It spends quota much faster than one conversation. Ask in the prompt for a verifier on a different model.
 - `teamwork`: hours-to-days, multi-milestone work. Starts with `[skip-interview]`. Write the full brief in `prompt`.
+- `goal`: one long objective that agy drives until it has verified every deliverable. Put checkable completion criteria in `prompt` (tests pass, build exits 0); no interview, no iteration cap.
 - `workflow`: many independent pieces or staged steps. `parallel()` cancels the rest when one item fails.

@@ -40,7 +40,7 @@ type Meta struct {
 	StartTimeTicks uint64        `json:"start_time_ticks,omitempty"` // supervisor start time (Linux /proc ticks, Windows FILETIME); 0 = unknown
 	BootID         string        `json:"boot_id"`
 	Timeout        time.Duration `json:"timeout,omitempty"`
-	Command        string        `json:"command,omitempty"`  // fork: slash command mode (swarm|boost|teamwork|run-workflow); "" = plain
+	Command        string        `json:"command,omitempty"`  // fork: slash command mode (swarm|boost|teamwork|goal|run-workflow); "" = plain
 	HookEnv        string        `json:"hook_env,omitempty"` // fork: per-job bot env file, exported to agy as AGY_BOT_HOOK_ENV
 }
 

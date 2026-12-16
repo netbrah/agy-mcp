@@ -8,7 +8,7 @@ let a Grok Bot run agy like its native Subagent tool: start in the background, g
 ## hosts
 | host | how the bot reaches it | launch | done | progress | steer | stop |
 |---|---|---|---|---|---|---|
-| bot (this box) | MCP tools on this server | detached supervisor -> agy -p --output-format stream-json | supervisor, after reaping agy | Stop hook -> events.ndjson (+ rate-limited post) | PreInvocation inbox | SIGTERM supervisor (existing) |
+| bot (this box) | MCP tools on this server | detached supervisor -> agy -p --output-format stream-json | supervisor, after reaping agy | Stop hook -> events.ndjson (no post) | PreInvocation inbox | SIGTERM supervisor (existing) |
 | mac (M4 Max) | NOT ssh. the bot runs the agy-sub CLI through the Grok desktop app's machine-targeted shell | agy-sub start (same supervisor, state dir on the mac) | same, posted from the mac | same hook, mac copy | same | agy-sub stop |
 | remote (Google cloud) | MCP tools; v1 returns "not implemented" | later: Gemini API managed agent (Interactions API, background + webhook_config) or the --remote-agent TUI in a pty; agy -p refuses --remote-agent in 1.5.30 | - | - | - | - |
 
@@ -22,7 +22,7 @@ the mac has its own Stop/PreInvocation hooks and per-bot env files (pattern ~/.c
 
 ## semantics
 - done = agy exited AND the terminal result event (or the exit-code sentinel for failures). never a Stop event: Stop fires per turn, at a teamwork interview, and for every swarm worker, and does not fire on error or --print-timeout.
-- progress = Stop events: worker stops (conversationId != rootConversationId, or terminationReason TERMINAL_CUSTOM_HOOK) and root stops with fullyIdle=false. the hook appends one JSON line to $AGYBOT_JOB_DIR/events.ndjson and posts at most one progress ping per 60 s per job.
+- progress = Stop events: worker stops (conversationId != rootConversationId, or terminationReason TERMINAL_CUSTOM_HOOK) and root stops with fullyIdle=false. the hook appends one JSON line to $AGYBOT_JOB_DIR/events.ndjson and posts nothing: progress events are read with check, and the only webhook wake per job is the supervisor's done/failed post (a Stop progress post woke the bot for pauses that were not idle, e.g. fullyIdle=false while background tasks ran).
 - outside a job (AGYBOT_JOB_DIR unset, e.g. a human agy run with AGY_BOT_HOOK_ENV set) notify.sh keeps the legacy behaviour: post when the root stops with fullyIdle != false.
 - done payload: {source:"agy-sub", event:"done"|"failed", bot, job_id, host, mode, conversation_id, status, exit_code, duration_s, final (<=3000 chars), usage}. progress payload: {source:"agy-sub", event:"progress", bot, job_id, conversation_id, kind:"worker_stop"|"leader_paused"|"steer_delivered", summary}.
 - steer: Manager.Steer writes inbox/<unixnano>-<id>.json {id, message, target, created_at}. steer.sh (PreInvocation, gated on AGYBOT_JOB_DIR) claims matching files by atomic rename into inbox/claimed/ (target "" matches the root conversation, otherwise target == conversationId) and prints {"injectSteps":[{"userMessage":"..."}]}; else {}. measured on agy 1.5.30: delivered at the next model call and obeyed. injected messages stay in history (D/hooks.md:445). a long tool call delays delivery. steering a terminal job is an error.

@@ -175,57 +175,14 @@ if [ -n "${AGYBOT_JOB_DIR:-}" ]; then
 		printf '%s\n' "$ev_line" >> "$AGYBOT_JOB_DIR/events.ndjson" 2>/dev/null || true
 	fi
 
-	if [ -n "$WEBHOOK_URL" ] && [ -d "$AGYBOT_JOB_DIR" ]; then
-		last_file="$AGYBOT_JOB_DIR/.last_progress"
-		now=$(date +%s 2>/dev/null || printf '0')
-		last=0
-		if [ -r "$last_file" ]; then
-			raw_last=$(cat "$last_file" 2>/dev/null || true)
-			case "$raw_last" in
-				''|*[!0-9]*) last=0 ;;
-				*) last=$raw_last ;;
-			esac
-		fi
-		if [ "$last" -eq 0 ] || [ $((now - last)) -ge 60 ]; then
-			# Write via temp file + rename so concurrent hooks never observe a
-			# truncated empty .last_progress file.
-			tmp_last="$last_file.tmp.$$"
-			if printf '%s\n' "$now" > "$tmp_last" 2>/dev/null; then
-				mv -f "$tmp_last" "$last_file" 2>/dev/null || rm -f "$tmp_last" 2>/dev/null || true
-			fi
-			job_id=""
-			if [ -r "$AGYBOT_JOB_DIR/meta.json" ]; then
-				job_id=$(jq -r '.id // empty' "$AGYBOT_JOB_DIR/meta.json" 2>/dev/null || true)
-			fi
-			if [ -z "$job_id" ]; then
-				job_id=$(basename "$AGYBOT_JOB_DIR" 2>/dev/null || true)
-			fi
-			case "$kind" in
-				worker_stop)
-					if [ -n "$reason" ]; then
-						summary="worker stopped ($reason)"
-					else
-						summary="worker stopped"
-					fi
-					;;
-				*)
-					if [ -n "$reason" ]; then
-						summary="leader paused ($reason)"
-					else
-						summary="leader paused"
-					fi
-					;;
-			esac
-			prog_body=$(jq -cn \
-				--arg bot "$BOT" \
-				--arg job_id "$job_id" \
-				--arg conv "$conv_id" \
-				--arg kind "$kind" \
-				--arg summary "$summary" \
-				'{source:"agy-sub", event:"progress", bot:$bot, job_id:$job_id, conversation_id:$conv, kind:$kind, summary:$summary}' 2>/dev/null || true)
-			[ -n "$prog_body" ] && post_bg "$prog_body"
-		fi
-	fi
+	# No webhook post from a job's Stop events. Stop fires per turn, for
+	# every swarm or boost worker, and when the root pauses with
+	# fullyIdle=false while background tasks are still running
+	# (hooks.md, Stop input: fullyIdle). None of those means the job
+	# finished, needs input, or failed, but every post wakes the owning
+	# bot. The events stay in events.ndjson for agy_check / agy-sub check.
+	# The one wake per job is the supervisor's done/failed post after agy
+	# exits (internal/supervisor/notify.go notifyDone).
 	finish
 fi
 

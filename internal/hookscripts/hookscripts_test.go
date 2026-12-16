@@ -295,6 +295,38 @@ func TestInstallIdempotent(t *testing.T) {
 	}
 }
 
+func TestInstallRerunWritesNoBackup(t *testing.T) {
+	root := t.TempDir()
+	hooksFile := filepath.Join(root, "hooks.json")
+	dir := filepath.Join(root, "scripts")
+	if err := os.WriteFile(hooksFile, []byte("{"+string(rune(34))+"zeta"+string(rune(34))+":{}}"), 0o600); err != nil {
+		t.Fatalf("seed hooks.json: %v", err)
+	}
+	res1, err := Install(InstallOptions{HooksFile: hooksFile, Dir: dir})
+	if err != nil {
+		t.Fatalf("first Install: %v", err)
+	}
+	if res1.BackupFile == "" {
+		t.Fatalf("first Install should back up the changed hooks.json")
+	}
+	res2, err := Install(InstallOptions{HooksFile: hooksFile, Dir: dir})
+	if err != nil {
+		t.Fatalf("second Install: %v", err)
+	}
+	if res2.BackupFile != "" {
+		t.Fatalf("second Install wrote backup %q, want none when hooks.json is unchanged", res2.BackupFile)
+	}
+	baks, _ := filepath.Glob(hooksFile + ".bak-*")
+	if len(baks) != 1 {
+		t.Fatalf("backup files = %d, want 1", len(baks))
+	}
+	for _, name := range []string{NotifyScriptName, SteerScriptName} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("script %s missing after rerun: %v", name, err)
+		}
+	}
+}
+
 func TestInstallDryRun(t *testing.T) {
 	t.Run("fresh", func(t *testing.T) {
 		root := t.TempDir()

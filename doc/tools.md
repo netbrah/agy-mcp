@@ -62,6 +62,8 @@ The name of an agy agent, as [`list_agents`](#list_agents) returns it. On agy 1.
 
 These choose the directories the agent works in and the project rules it loads. See [Project rules and hooks](runs.md#project-rules-and-hooks).
 
+A `cwd` or `dirs` entry that does not exist, or is not a directory, is refused before the job starts, with an error such as `cwd does not exist: <path>` or `add-dir does not exist: <path>`. A relative `dirs` entry is checked against `cwd`.
+
 ### `conversation_id` and `continue_latest`
 
 These continue an earlier thread. They are mutually exclusive: setting `continue_latest` true alongside a `conversation_id` is an error. See [Conversations](runs.md#conversations).

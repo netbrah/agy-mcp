@@ -53,7 +53,7 @@ Starts an `agy` job in the background under a detached supervisor and prints JSO
 |---|---|---|
 | `--host` | `bot` | Target host label: `bot`, `mac`, or `remote` (`remote` returns `not implemented` in v1). |
 | `--mode` | `plain` | Execution mode: `plain`, `boost`, `swarm`, `teamwork`, or `workflow` (maps to `/run-workflow`). |
-| `--cwd` | current dir | Absolute working directory for the `agy` run. |
+| `--cwd` | current dir | Absolute working directory for the `agy` run. It must be an existing directory; otherwise `start` fails with `cwd does not exist: <path>` and no job is created. |
 | `--model` | server/agy default | Model id from `agy-sub list models`. |
 | `--effort` | (none) | Reasoning effort: `low`, `medium`, `high`, or `xhigh` (`xhigh` only on models that offer it, such as Neon and Hydrogen). |
 | `--hook-env` | `$AGY_BOT_HOOK_ENV` | Path to the per-bot env file (`WEBHOOK_URL`, `WEBHOOK_SECRET`, `BOT`) exported to `agy` as `AGY_BOT_HOOK_ENV`. |

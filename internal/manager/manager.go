@@ -592,6 +592,11 @@ func (m *Manager) normalizeRequest(req StartRequest) (StartRequest, error) {
 		if err != nil {
 			return StartRequest{}, fmt.Errorf("normalize working directory %q: %w", cwd, err)
 		}
+		// Refuse a cwd or --add-dir path that is not an existing directory before
+		// anything is spawned; see validateWorkspace.
+		if err := validateWorkspace(cwd, normalized, req.Dirs); err != nil {
+			return StartRequest{}, err
+		}
 		req.Cwd = normalized
 	}
 	if req.Model == "" {

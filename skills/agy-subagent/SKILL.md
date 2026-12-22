@@ -38,12 +38,13 @@ A SubagentJob is the record `agy_start` returns, `agy_check` reads, and `agy_lis
 
 ## When to call
 
-- `agy_start` to delegate a task the agent cannot see from this conversation. Put the whole brief in `prompt`. Do not poll. The done or failed webhook wakes you.
-- `agy_check` only when a job looks stuck. Completion does not depend on it.
+- `agy_start` to delegate a task the agent cannot see from this conversation. Put the whole brief in `prompt`. In Antigravity, pair each `agy_start` with `agy_wait` (runs as a background task and wakes the session on completion; the `Stop` completion hook also guards against leaving owned jobs unwatched or uncollected). In webhook-driven bot hosts (Grok Bot, Cursor), do not poll; the done or failed webhook wakes you.
+- `agy_wait` in Antigravity immediately after `agy_start`. It blocks in the background (`background: "always"`) and triggers a reactive wakeup when the job reaches a terminal state.
+- `agy_check` to collect a finished job's result or inspect a stuck job (last 10 events and pending steers). Operate only on your own `job_id`s, because `agy_check` marks terminal jobs collected host-wide.
 - `agy_steer` to add or correct instructions on a running job. It is delivered before the next model call. A long tool call delays it. Steering a finished job is an error; resume it with `agy_start` instead.
-- `agy_stop` to kill one job or every running job. Partial output stays readable with `agy_check`.
+- `agy_stop` to kill one job by explicit `job_id`. Never call `agy_stop` with `all=true` on a shared machine because it kills every running job across all sessions. Partial output stays readable with `agy_check`.
 - `agy_usage` before a large run. Two pools: `Gemini Models` and `Claude and GPT models`, each with weekly and 5-hour buckets. `priority=optional` refuses skippable work when the pool is low.
-- `agy_list` `kind=models` for a `model` id, `kind=jobs` for SubagentJobs on this host.
+- `agy_list` `kind=models` for a `model` id, `kind=jobs` for SubagentJobs on this host (host-wide; track your own `job_id`s in Linear or a local ledger).
 
 ## Host
 

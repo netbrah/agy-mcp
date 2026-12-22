@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "agy": {
+      "command": "sh",
+      "args": ["${PLUGIN_ROOT}/scripts/agy-mcp-plugin"],
+      "cwd": "${PLUGIN_ROOT}",
+      "env": {
+        "AGY_MCP_SYNC_WAIT_CAP": "24h",
+        "AGY_BOT": "",
+        "AGY_BOT_HOOK_ENV": ""
+      },
+      "timeoutSeconds": -1,
+      "tools": {
+        "agy_start": { "eager": true },
+        "agy_check": { "eager": true },
+        "agy_steer": { "eager": true },
+        "agy_stop": { "eager": true },
+        "agy_list": { "eager": true },
+        "agy_usage": { "eager": true },
+        "agy_wait": { "eager": true, "background": "always" },
+        "agy_run_sync": { "background": "always" }
+      }
+    }
+  }
+}

@@ -2,6 +2,14 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 if [ -n "${AGYBOT_JOB_DIR:-}" ]; then
+	case "${AGY_MCP_ALLOW_NESTED:-}" in
+		1|[Tt][Rr][Uu][Ee]) ;;
+		*)
+			if command -v node >/dev/null 2>&1; then
+				exec node "$root/scripts/agy-mcp-noop.mjs"
+			fi
+			;;
+	esac
 	export AGY_MCP_USAGE_INTERVAL=0
 fi
 bin=""

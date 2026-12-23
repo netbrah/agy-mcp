@@ -14,11 +14,36 @@ This plugin packages `agy-mcp` natively for Google Antigravity (`agy` CLI, Antig
 
 ## Install
 
+Antigravity loads third-party plugins either per-workspace from `.agents/plugins/<name>/` (including directories passed via `--add-dir`) or globally via `agy plugin install`.
+
+### Recommended: opt-in workspace plugin + `agy-factory` alias
+
+Keep `agy-mcp` out of `~/.gemini/config/plugins/` so plain `agy` sessions and every spawned child job run with zero `agy-mcp` process, zero `agy_*` schemas, and zero `agy-factory` skill, while keeping all global MCP servers and skills intact:
+
+```bash
+mkdir -p ~/.agy-factory/.agents/plugins
+git clone https://github.com/netbrah/agy-mcp ~/.agy-factory/.agents/plugins/agy-mcp
+```
+
+Add a shell helper to `~/.zshrc` (or `~/.bashrc`):
+
+```bash
+agy-factory() { agy --add-dir "$HOME/.agy-factory" "$@"; }
+```
+
+Launch factory sessions from any repository with `agy-factory`, and update the plugin later with `git -C ~/.agy-factory/.agents/plugins/agy-mcp pull`. For child `agy_steer` delivery under opt-in installs, install the global `PreInvocation` hook once via `agy-sub install-hooks`.
+
+### Alternative: global install
+
 ```bash
 agy plugin install https://github.com/netbrah/agy-mcp
 # or from a local checkout or branch:
 agy plugin install /path/to/agy-mcp
 ```
+
+Re-run the same command to update a global install in place. When installed globally, `scripts/agy-mcp-plugin` detects `AGYBOT_JOB_DIR` inside spawned child jobs and serves a zero-tool stdio MCP responder (`scripts/agy-mcp-noop.mjs`) instead of starting the `agy-mcp` Go binary, so child jobs see zero `agy_*` schemas without retries or startup errors (set `AGY_MCP_ALLOW_NESTED=1` to bypass).
+
+### Binary resolution
 
 `scripts/agy-mcp-plugin` resolves the `agy-mcp` binary in order:
 
@@ -41,7 +66,7 @@ Omitting `timeout` on `agy_start` falls back to `DefaultTimeout: 30m`. Pass gene
 
 ## Lifecycle hooks
 
-- **`agy-mcp-guard` (`PreToolUse`).** Fast POSIX shell gate (`scripts/agy-child-guard.sh`) exits immediately with `{}` outside child jobs. Inside spawned child jobs (`AGYBOT_JOB_DIR` set), blocks recursive `agy_start`, `agy_run`, and `agy_run_sync` calls unless `AGY_MCP_ALLOW_NESTED=1` is set. `scripts/agy-mcp-plugin` also sets `AGY_MCP_USAGE_INTERVAL=0` inside child jobs so children do not run background quota probes.
+- **`agy-mcp-guard` (`PreToolUse`).** Fast POSIX shell gate (`scripts/agy-child-guard.sh`) exits immediately with `{}` outside child jobs. Inside spawned child jobs (`AGYBOT_JOB_DIR` set), blocks recursive `agy_start`, `agy_run`, and `agy_run_sync` calls unless `AGY_MCP_ALLOW_NESTED=1` is set. Under global installs, `scripts/agy-mcp-plugin` also short-circuits to the zero-tool `scripts/agy-mcp-noop.mjs` responder inside child jobs (falling back to `AGY_MCP_USAGE_INTERVAL=0` when `AGY_MCP_ALLOW_NESTED=1` or `node` is unavailable).
 - **`agy-mcp-track` (`PostToolUse`).** Records each started `job_id` as one atomic file under `<stateDir>/agy-sessions/<rootConversationId>/<job_id>.json` (mode `0600`), covering jobs launched by both the root orchestrator and in-process subagents.
 - **`agy-mcp-complete` (`Stop`).** Runs only for root orchestrator conversations (`AGYBOT_JOB_DIR` unset, `conversationId == rootConversationId`) when `fullyIdle === true` and `terminationReason === "NO_TOOL_CALL"`. Inspects owned jobs via `agy-mcp wait-job -timeout 1ms <job_id>` (matching Go `status.go` for crashes, PID reuse, and 24-hour GC) and returns `{"decision": "continue", "reason": "..."}` when an owned job finished uncollected or is still running with no active background `agy_wait`. Persists the last reminded state fingerprint in `.guard.json` so an unchanged state never traps the user in a repeat loop. Set `AGY_MCP_DISABLE_STOP_HOOK=1` or create `~/.agents/agy-mcp-stop-hook-off` to opt out.
 - **`agy-mcp-child-steer` (`PreInvocation`).** Fast POSIX shell gate (`scripts/agy-child-steer.sh`) exits immediately with `{}` unless `AGYBOT_JOB_DIR` is set. Inside child jobs, atomically claims matching `inbox/*.json` steer messages into `inbox/claimed/`, returns `{"injectSteps": [{"userMessage": "..."}]}`, and appends `steer_delivered` to `events.ndjson`. Safe to run alongside global `~/.gemini/config/hooks.json` `steer.sh` because atomic rename guarantees single delivery.

@@ -742,3 +742,99 @@ test("guard wrapper fast-paths outside child job and denies inside child job, an
     fs.rmSync(jobDir, { recursive: true, force: true });
   }
 });
+
+test("agy-mcp-plugin serves zero-tool stdio stub in child jobs unless AGY_MCP_ALLOW_NESTED=1", () => {
+  const launcher = path.join(REPO_ROOT, "scripts", "agy-mcp-plugin");
+  const stubInput = [
+    "{not json",
+    JSON.stringify({ jsonrpc: "2.0", id: 99, result: {} }),
+    JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-03-26" } }),
+    JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    JSON.stringify({ jsonrpc: "2.0", id: null, method: "tools/list" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 2, method: "resources/list" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 3, method: "prompts/list" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 4, method: "ping" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 5, method: "unknown/method" }),
+  ].join("\n") + "\n";
+
+  const childRun = spawnSync("sh", [launcher], {
+    input: stubInput,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      HOME: DEFAULT_HOME,
+      AGYBOT_JOB_DIR: "/tmp/fake-child-job",
+      AGY_MCP_BIN: "/nonexistent/agy-mcp",
+    },
+  });
+  assert.equal(childRun.status, 0);
+  const replies = childRun.stdout.trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(replies.length, 6);
+  assert.equal(replies[0].id, 0);
+  assert.equal(replies[0].result.protocolVersion, "2025-03-26");
+  assert.equal(replies[0].result.serverInfo.name, "agy-mcp-noop");
+  assert.equal(replies[1].id, null);
+  assert.deepEqual(replies[1].result.tools, []);
+  assert.deepEqual(replies[2].result.resources, []);
+  assert.deepEqual(replies[3].result.prompts, []);
+  assert.deepEqual(replies[4].result, {});
+  assert.equal(replies[5].error.code, -32601);
+
+  const binDir = mkTempDir("agy-mcp-allow-nested-");
+  try {
+    const fakeBin = path.join(binDir, "fake-agy-mcp");
+    fs.writeFileSync(
+      fakeBin,
+      "#!/bin/sh\nprintf 'nested:%s\\n' \"${AGY_MCP_USAGE_INTERVAL:-unset}\"\n",
+      { mode: 0o755 },
+    );
+    const nestedRun = spawnSync("sh", [launcher], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: DEFAULT_HOME,
+        AGYBOT_JOB_DIR: "/tmp/fake-child-job",
+        AGY_MCP_ALLOW_NESTED: "1",
+        AGY_MCP_BIN: fakeBin,
+      },
+    });
+    assert.equal(nestedRun.status, 0);
+    assert.equal(nestedRun.stdout.trim(), "nested:0");
+
+    const nestedTrueRun = spawnSync("sh", [launcher], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: DEFAULT_HOME,
+        AGYBOT_JOB_DIR: "/tmp/fake-child-job",
+        AGY_MCP_ALLOW_NESTED: "TRUE",
+        AGY_MCP_BIN: fakeBin,
+      },
+    });
+    assert.equal(nestedTrueRun.status, 0);
+    assert.equal(nestedTrueRun.stdout.trim(), "nested:0");
+
+    const noNodeDir = mkTempDir("agy-mcp-no-node-");
+    try {
+      const dirnamePath = "/usr/bin/dirname";
+      if (fs.existsSync(dirnamePath)) {
+        fs.symlinkSync(dirnamePath, path.join(noNodeDir, "dirname"));
+      }
+      const noNodeRun = spawnSync("/bin/sh", [launcher], {
+        encoding: "utf8",
+        env: {
+          PATH: noNodeDir,
+          HOME: DEFAULT_HOME,
+          AGYBOT_JOB_DIR: "/tmp/fake-child-job",
+          AGY_MCP_BIN: fakeBin,
+        },
+      });
+      assert.equal(noNodeRun.status, 0);
+      assert.equal(noNodeRun.stdout.trim(), "nested:0");
+    } finally {
+      fs.rmSync(noNodeDir, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(binDir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-mcp",
+  "displayName": "agy-mcp",
+  "version": "0.1.0",
+  "description": "Run Google Antigravity (agy) jobs across repos and modes (plain, boost, swarm, teamwork, goal, workflow) with eager tools, reactive background waits, and session-scoped completion hooks.",
+  "author": {
+    "name": "netbrah",
+    "url": "https://github.com/netbrah/agy-mcp"
+  },
+  "homepage": "https://github.com/netbrah/agy-mcp",
+  "repository": "https://github.com/netbrah/agy-mcp",
+  "logo": "assets/agy-mcp.svg",
+  "license": "MIT",
+  "keywords": ["agy", "antigravity", "mcp", "subagent", "factory"]
+}

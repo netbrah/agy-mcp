@@ -1,0 +1,48 @@
+{
+  "agy-mcp-guard": {
+    "PreToolUse": [
+      {
+        "matcher": ".*agy_(start|run|run_sync)|call_mcp_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/agy-child-guard.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "agy-mcp-track": {
+    "PostToolUse": [
+      {
+        "matcher": ".*agy_(start|run|run_sync)|call_mcp_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/agy-session-hook.mjs --event post-tool-use",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "agy-mcp-complete": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agy-session-hook.mjs --event stop",
+        "timeout": 15
+      }
+    ]
+  },
+  "agy-mcp-child-steer": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./scripts/agy-child-steer.sh",
+        "timeout": 10
+      }
+    ]
+  }
+}
